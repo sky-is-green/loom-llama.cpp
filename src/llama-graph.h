@@ -1306,8 +1306,13 @@ struct llm_graph_context {
               ggml_tensor * w,
               ggml_tensor * cur) const;
 
-    // do mat_mul_id, while optionally apply lora and the weight scale
-    // if slots is set, the experts are selected by slots instead of ids, from the MoE cache if cached (see llama_moe_cache::build_lookup)
+    // apply a named LoRA branch to an activation (TAARDIS virtual targets)
+    ggml_tensor * build_lora_branch(
+              const char  * name,
+              ggml_tensor * cur) const;
+
+    // do mat_mul_id, while optionally apply lora and per-expert scale
+    // if slots is set, the experts are selected by slots instead of ids, from the MoE cache if cached (see build_moe_cache_slots)
     ggml_tensor * build_lora_mm_id(
               ggml_tensor * w,   // ggml_tensor * as
               ggml_tensor * cur, // ggml_tensor * b

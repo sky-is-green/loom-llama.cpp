@@ -3283,6 +3283,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
         }
     }
 
+    // the correction branch reads the MoE input, not the block output
+    ggml_tensor * ffn_in = cur;
+
     ggml_tensor * moe_out =
         build_moe_ffn(cur_full ? cur_full : cur,
             model.layers[il].ffn_gate_inp,
@@ -3320,6 +3323,15 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
         cb(cur, "ffn_out", il);
     } else {
         cur = moe_out;
+    }
+
+    // optional correction branch on the MoE block output (adapter sidecar)
+    {
+        const std::string corr = "blk." + std::to_string(il) + ".ffn_moe_out.weight";
+        ggml_tensor * branch = build_lora_branch(corr.c_str(), ffn_in);
+        if (branch) {
+            cur = ggml_add(ctx0, cur, branch);
+        }
     }
 
     return cur;
