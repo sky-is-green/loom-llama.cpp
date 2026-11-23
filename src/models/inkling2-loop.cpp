@@ -80,7 +80,19 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
 
     auto * cur = build_inputs();
     std::vector<ggml_tensor *> blocks;
+
+    // extract application layer inputs on demand for speculative decoding (DSpark);
+    // `il` is the index in the expanded (looped) sequence, 0 .. n_layer_all-1
+    auto capture = [&](int il, ggml_tensor * t) {
+        if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
+            res->t_layer_inp[il] = t;
+            cb(t, "layer_inp", il);
+            ggml_build_forward_expand(gf, t);
+        }
+    };
+
     for (int il = 0; il < start; ++il) {
+        capture(il, cur);
         cur = build_layer(il, il, cur, blocks);
     }
 
@@ -99,6 +111,7 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
         }
         for (int ip = start; ip < end; ++ip) {
             const int il = pass == 0 ? ip : m.n_phys + (pass - 1)*(end - start) + (ip - start);
+            capture(il, cur);
             if (pass == 0) {
                 cur = build_layer(il, ip, cur, blocks);
                 continue;
@@ -109,7 +122,9 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
     }
 
     for (int il = end; il < m.n_phys; ++il) {
+        capture(il, cur);
         cur = build_layer(il, il, cur, blocks);
     }
+    capture((int) hparams.n_layer_all, cur);
     build_output(cur, blocks);
 }
