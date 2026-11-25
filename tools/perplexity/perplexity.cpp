@@ -359,8 +359,6 @@ static results_perplexity perplexity_v2(llama_context * ctx, const common_params
         const int num_batches = (calc_chunk + n_batch - 1) / n_batch;
         //LOG_DBG("%s: evaluating %d...%d using %d batches\n", __func__, start, end, num_batches);
 
-        std::vector<float> logits;
-
         const auto t_start = std::chrono::high_resolution_clock::now();
 
         // clear the KV cache
@@ -368,16 +366,22 @@ static results_perplexity perplexity_v2(llama_context * ctx, const common_params
 
         common_batch batch(ctx);
 
-        for (int j = 0; j < num_batches; ++j) {
-            const int batch_start = start + j * n_batch;
+        // Compute NLL for the scoring window batch-by-batch instead of keeping
+        // logits for the whole context.  The full-context buffer is
+        // n_ctx * n_vocab * sizeof(float), which is ~27 GB at 32k context for
+        // this vocabulary and otherwise forces the host into swap.
+        const int first = std::max(0, n_ctx - params.ppl_stride - 1);
+
+        for (int b = 0; b < num_batches; ++b) {
+            const int batch_start = start + b * n_batch;
             const int batch_size  = std::min(end - batch_start, n_batch);
 
             batch.clear();
             for (int i = 0; i < batch_size; i++) {
-                batch.add(tokens[batch_start + i], j*n_batch + i, 0, true);
+                batch.add(tokens[batch_start + i], b*n_batch + i, 0, true);
             }
 
-            //LOG_DBG("    Batch %d: starts at %d, size is %d, n_past is %d\n",j,batch_start,batch_size,j * n_batch);
+            //LOG_DBG("    Batch %d: starts at %d, size is %d, n_past is %d\n",b,batch_start,batch_size,b * n_batch);
             if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get())) {
                 //LOG_ERR("%s : failed to eval\n", __func__);
                 return {tokens, -1, logit_history, prob_history};
@@ -387,14 +391,29 @@ static results_perplexity perplexity_v2(llama_context * ctx, const common_params
             const auto token_org = tokens[batch_start];
 
             // add BOS token for the first batch of each chunk
-            if (add_bos && j == 0) {
+            if (add_bos && b == 0) {
                 tokens[batch_start] = llama_vocab_bos(vocab);
             }
 
             const auto * batch_logits = llama_get_logits(ctx);
-            logits.insert(logits.end(), batch_logits, batch_logits + size_t(batch_size) * n_vocab);
+            for (int r = 0; r < batch_size; ++r) {
+                const int g = b*n_batch + r;
+                if (g < first || g >= n_ctx - 1) {
+                    continue;
+                }
 
-            if (j == 0) {
+                // Calculate probability of the next token, given the previous ones.
+                const results_log_softmax results = log_softmax(
+                        n_vocab, batch_logits + size_t(r)*n_vocab, tokens[start + g + 1]);
+
+                logit_history[start + g + 1] = results.logit;
+                prob_history[start + g + 1]  = results.prob;
+
+                nll += -results.log_softmax;
+                ++count;
+            }
+
+            if (b == 0) {
                 tokens[batch_start] = token_org;
             }
         }
@@ -413,20 +432,6 @@ static results_perplexity perplexity_v2(llama_context * ctx, const common_params
             LOG("%.2f minutes\n", total_seconds / 60.0);
         }
 
-        //LOG_DBG("%s: using tokens %d...%d\n",__func__,params.n_ctx - params.ppl_stride + start, params.n_ctx + start);
-        for (int j = n_ctx - params.ppl_stride - 1; j < n_ctx - 1; ++j) {
-            // Calculate probability of next token, given the previous ones.
-            const std::vector<float> tok_logits(
-                logits.begin() + size_t(j + 0) * n_vocab,
-                logits.begin() + size_t(j + 1) * n_vocab);
-
-            const float prob = softmax(tok_logits)[tokens[start + j + 1]];
-            logit_history[start + j + 1] = tok_logits[tokens[start + j + 1]];
-            prob_history[start + j + 1]  = prob;
-
-            nll += -std::log(prob);
-            ++count;
-        }
         // perplexity is e^(average negative log-likelihood)
         if (params.ppl_output_type == 0) {
             LOG("[%d]%.4lf,", i + 1, std::exp(nll / count));
