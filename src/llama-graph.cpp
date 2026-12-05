@@ -364,7 +364,14 @@ void llm_graph_input_pos_bucket_kv::set_input(const llama_ubatch * ubatch) {
 }
 
 void llm_graph_input_out_ids::set_input(const llama_ubatch * ubatch) {
+    if (n_outputs == 0) {
+        return;
+    }
     GGML_ASSERT(out_ids);
+    // an input tensor the graph did not use has no buffer allocated
+    if (out_ids->buffer == nullptr) {
+        return;
+    }
 
     const int64_t n_tokens = ubatch->n_tokens;
 
@@ -3063,6 +3070,12 @@ ggml_tensor * llm_graph_context::build_inp_attn_scale() const {
 }
 
 ggml_tensor * llm_graph_context::build_inp_out_ids() const {
+    // The MTP draft context can run with no output rows; a zero-length
+    // out_ids tensor has no backend buffer and asserts in set_input().
+    if (n_outputs == 0) {
+        return nullptr;
+    }
+
     // note: when all tokens are output, we could skip this optimization to spare the ggml_get_rows() calls,
     //       but this would make the graph topology depend on the number of output tokens, which can interfere with
     //       features that require constant topology such as pipeline parallelism

@@ -52,8 +52,9 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
     }
     qwen4exp_require_nonzero(ml, LLM_KV_HYPER_CONNECTION_LOW_RANK, hparams.hc_low_rank);
     hparams.n_embd_out_impl = hparams.dsv4_hc_mult * hparams.n_embd;
-    // the MTP head input is the final mixer's n_embd-wide row, not the hc state
-    hparams.n_embd_nextn_impl = hparams.n_embd;
+    // the target h_nextn row is the hc-wide residual; the MTP eh_proj folds
+    // the hc streams back to the 2048-wide token path internally.
+    hparams.n_embd_nextn_impl = hparams.n_embd_out_impl;
 
     ml.get_key(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, hparams.indexer_n_head);
     ml.get_key(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, hparams.indexer_head_size);
@@ -169,6 +170,7 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
 
     switch (hparams.n_layer()) {
         case 48: type = LLM_TYPE_A3B; break;
+        case 40: type = LLM_TYPE_A3B; break;
         default: type = LLM_TYPE_UNKNOWN;
     }
 }
@@ -551,17 +553,19 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         cb(res_hc, "l_last", il);
     }
 
+    // the MTP input is the hc-wide residual before the final mixer
+    if (cparams.embeddings_nextn) {
+        ggml_tensor * h_nextn = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, n_tokens);
+        cb(h_nextn, "h_nextn", -1);
+        ggml_build_forward_expand(gf, h_nextn);
+        res->t_h_nextn = h_nextn;
+    }
+
     // the final mixer is the output norm: there is no separate one
     hc_mix head_mix = build_hc_mix(res_hc,
             model.hc_head_norm, model.hc_head_down, model.hc_head_up,
             nullptr, nullptr, -1);
     ggml_tensor * cur = head_mix.cur;
-
-    // the mixer's output row IS the head input for the external MTP sidecar
-    if (cparams.embeddings_nextn) {
-        cb(cur, "h_nextn", -1);
-        res->t_h_nextn = cur;
-    }
 
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
