@@ -140,6 +140,12 @@ class Qwen4ExpTextModel(_Qwen35MRopeMixin, _LinearAttentionVReorderBase):
             self._ple_head_vocab_sizes = [int(x) for x in data_torch.tolist()]
             return
 
+        if name.endswith("ple_embedding.ngram_embedding.weight_scale"):
+            # per-tensor FP8 scale for the (sharded) n-gram table
+            from .base import LazyTorchTensor
+            self._ple_weight_scale = float(LazyTorchTensor.to_eager(data_torch).reshape(-1)[0])
+            return
+
         if ".ngram_embedding.shard_" in name:
             yield from self._place_ple_shard(data_torch, name)
             return
@@ -218,7 +224,11 @@ class Qwen4ExpTextModel(_Qwen35MRopeMixin, _LinearAttentionVReorderBase):
 
             # a fresh lazy tensor every call, or to_eager() memoizes every shard
             eager = LazyTorchTensor.to_eager(self.model_tensors[name]())
-            return eager.to(torch.float32).contiguous().numpy()
+            out = eager.to(torch.float32)
+            scale = getattr(self, "_ple_weight_scale", None)
+            if scale is not None:
+                out = out * scale
+            return out.contiguous().numpy()
         return load
 
     def prepare_tensors(self):

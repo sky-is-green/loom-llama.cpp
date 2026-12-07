@@ -763,6 +763,12 @@ static void hellaswag_score(llama_context * ctx, const common_params & params) {
     }
 
     size_t hs_task_count = prompt_lines.size()/6;
+
+    // qwen4exp PLE n-gram embeddings reject tokens shared by several sequences,
+    // so the HellaSwag common-prefix sharing must be disabled for that model.
+    char arch_buf[64] = {0};
+    llama_model_meta_val_str(llama_get_model(ctx), "general.architecture", arch_buf, sizeof(arch_buf));
+    const bool ple_no_share = std::string(arch_buf) == "qwen4exp";
     LOG_INF("%s : loaded %zu tasks from prompt.\n", __func__, hs_task_count);
 
     const bool is_spm = llama_vocab_type(vocab) == LLAMA_VOCAB_TYPE_SPM;
@@ -830,6 +836,14 @@ static void hellaswag_score(llama_context * ctx, const common_params & params) {
             hs_cur.seq_tokens[1].size() - hs_cur.common_prefix +
             hs_cur.seq_tokens[2].size() - hs_cur.common_prefix +
             hs_cur.seq_tokens[3].size() - hs_cur.common_prefix;
+        if (ple_no_share) {
+            // the prefix is duplicated per sequence, not shared
+            hs_cur.required_tokens = 4 * hs_cur.common_prefix +
+                hs_cur.seq_tokens[0].size() - hs_cur.common_prefix +
+                hs_cur.seq_tokens[1].size() - hs_cur.common_prefix +
+                hs_cur.seq_tokens[2].size() - hs_cur.common_prefix +
+                hs_cur.seq_tokens[3].size() - hs_cur.common_prefix;
+        }
 
         //GGML_ASSERT(hs_cur.common_prefix >= ::llama_tokenize(ctx, hs_cur.context, true).size());
 
@@ -884,11 +898,22 @@ static void hellaswag_score(llama_context * ctx, const common_params & params) {
                 break;
             }
 
-            for (size_t i = 0; i < hs_cur.common_prefix; ++i) {
-                batch.add(hs_cur.seq_tokens[0][i], i, { s0 + 0, s0 + 1, s0 + 2, s0 + 3 }, false);
+            if (ple_no_share) {
+                // one copy of the prefix per ending; logits only at its last token
+                for (int s = 0; s < 4; ++s) {
+                    for (size_t i = 0; i < hs_cur.common_prefix; ++i) {
+                        const bool needs_logits = i + 1 == hs_cur.common_prefix;
+                        batch.add(hs_cur.seq_tokens[s][i], i, s0 + s, needs_logits);
+                        n_logits += needs_logits;
+                    }
+                }
+            } else {
+                for (size_t i = 0; i < hs_cur.common_prefix; ++i) {
+                    batch.add(hs_cur.seq_tokens[0][i], i, { s0 + 0, s0 + 1, s0 + 2, s0 + 3 }, false);
+                }
+                batch.set_output(batch.size() - 1, true); // we need logits for the last token of the common prefix
+                n_logits += 1;
             }
-            batch.set_output(batch.size() - 1, true); // we need logits for the last token of the common prefix
-            n_logits += 1;
 
             for (int s = 0; s < 4; ++s) {
                 const size_t seq_tokens_size = hs_cur.seq_tokens[s].size();
@@ -927,7 +952,7 @@ static void hellaswag_score(llama_context * ctx, const common_params & params) {
         eval_pairs.clear();
         for (size_t i = i0; i < i1; ++i) {
             auto & hs_cur = hs_data[i];
-            size_t li = 1; // skip the last logit of the common prefix (computed separately below)
+            size_t li = ple_no_share ? 4 : 1; // skip the prefix logits (computed separately below)
             for (int s = 0; s < 4; ++s) {
                 for (size_t j = hs_cur.common_prefix; j < hs_cur.seq_tokens[s].size() - 1; j++) {
                     eval_pairs.emplace_back(hs_cur.i_logits + li++, hs_cur.seq_tokens[s][j + 1]);
@@ -943,12 +968,12 @@ static void hellaswag_score(llama_context * ctx, const common_params & params) {
         for (size_t i = i0; i < i1; ++i) {
             auto & hs_cur = hs_data[i];
 
-            // get the logits of the last token of the common prefix
-            std::memcpy(tok_logits.data(), batch_logits.data() + hs_cur.i_logits*n_vocab, n_vocab*sizeof(float));
-
-            const auto first_probs = softmax(tok_logits);
-
             for (int s = 0; s < 4; ++s) {
+                // one prefix logit per ending when the prefix is duplicated
+                const size_t prefix_idx = hs_cur.i_logits + (ple_no_share ? (size_t) s : 0);
+                std::memcpy(tok_logits.data(), batch_logits.data() + prefix_idx*n_vocab, n_vocab*sizeof(float));
+                const auto first_probs = softmax(tok_logits);
+
                 hs_cur.ending_logprob_count[s] = 1;
                 hs_cur.ending_logprob[s] = std::log(first_probs[hs_cur.seq_tokens[s][hs_cur.common_prefix]]);
                 for (size_t j = hs_cur.common_prefix; j < hs_cur.seq_tokens[s].size() - 1; j++) {

@@ -807,6 +807,12 @@ struct llama_model {
     // deepseek41 Engram: token id -> id of its normalized form, hashed into the n-grams
     std::vector<int32_t> engram_token_map;
 
+    // qwen4exp: source PLE row id -> compact table row (selected rank or per-head fallback)
+    std::vector<uint32_t> ple_row_map;
+    // compact alternative: selected-row bitmap + per-word rank prefix (40 MB at 160M rows)
+    std::vector<uint32_t> ple_row_bitmap;
+    std::vector<uint32_t> ple_row_prefix;
+
     struct ggml_tensor * tok_embd   = nullptr;
     struct ggml_tensor * type_embd  = nullptr;
     struct ggml_tensor * pos_embd   = nullptr;

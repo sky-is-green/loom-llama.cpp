@@ -207,14 +207,35 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
             ple_rows = std::max(ple_rows, (int64_t) hparams.ple_head_offsets[h] + hparams.ple_head_vocab_sizes[h]);
         }
 
+        // compact export: the table holds selected + fallback rows, a host map
+        // sends every source row id to its compact row
+        ml.get_arr("qwen4exp.ple.row_map", ple_row_map, false);
+        ml.get_arr("qwen4exp.ple.row_bitmap", ple_row_bitmap, false);
+        ml.get_arr("qwen4exp.ple.row_prefix", ple_row_prefix, false);
+
         // the converter pads the table; a model synthesised from metadata has no tensor to ask
         const std::string ple_name = tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight").str();
         if (const auto * ple_w = ml.get_weight(ple_name.c_str())) {
-            if (ple_w->tensor->ne[1] < ple_rows) {
+            if (ple_row_map.empty() && ple_row_bitmap.empty() && ple_w->tensor->ne[1] < ple_rows) {
                 throw std::runtime_error(format("%s has %" PRId64 " rows, too few for the PLE head ranges (%" PRId64 ")",
                                                 ple_name.c_str(), ple_w->tensor->ne[1], ple_rows));
             }
             ple_rows = ple_w->tensor->ne[1];
+        }
+        if (!ple_row_map.empty()) {
+            for (const uint32_t r : ple_row_map) {
+                if (r >= (uint32_t) ple_rows) {
+                    throw std::runtime_error(format("qwen4exp.ple.row_map entry %u is outside the compact PLE table (%" PRId64 " rows)",
+                                                    r, ple_rows));
+                }
+            }
+        }
+        if (!ple_row_bitmap.empty()) {
+            const size_t need = (size_t) ((ple_rows + 31) / 32);
+            if (ple_row_prefix.size() != ple_row_bitmap.size() || ple_row_bitmap.size() < need) {
+                throw std::runtime_error(format("qwen4exp.ple.row_bitmap has %zu words / %zu prefix entries, need %zu",
+                                                ple_row_bitmap.size(), ple_row_prefix.size(), need));
+            }
         }
 
         per_layer_tok_embd = create_tensor(tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight"),
@@ -1075,7 +1096,15 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn(
     cur = ggml_mul(ctx0, cur, gate_sigmoid);
     cb(cur, "attn_gated", il);
 
+    ggml_tensor * attn_in = cur;
     cur = build_lora_mm(model.layers[il].wo, cur, model.layers[il].wo_s);
+    {
+        const std::string corr = "blk." + std::to_string(il) + ".attn_out.weight";
+        ggml_tensor * branch = build_lora_branch(corr.c_str(), attn_in);
+        if (branch) {
+            cur = ggml_add(ctx0, cur, branch);
+        }
+    }
     cb(cur, "attn_output", il);
 
     return cur;
@@ -1207,7 +1236,15 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
     ggml_tensor * final_output = ggml_reshape_2d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
     cb(final_output, "final_output", il);
 
+    ggml_tensor * attn_in = final_output;
     cur = build_lora_mm(model.layers[il].ssm_out, final_output, model.layers[il].ssm_out_s);
+    {
+        const std::string corr = "blk." + std::to_string(il) + ".attn_out.weight";
+        ggml_tensor * branch = build_lora_branch(corr.c_str(), attn_in);
+        if (branch) {
+            cur = ggml_add(ctx0, cur, branch);
+        }
+    }
     cb(cur, "linear_attn_out", il);
 
     return cur;
@@ -1360,6 +1397,29 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
                 const int64_t h_i = base + g;
                 idx[i * n_heads + h_i] =
                     (int32_t) (mixed % hparams.ple_head_vocab_sizes[h_i] + hparams.ple_head_offsets[h_i]);
+            }
+        }
+    }
+
+    if (!model.ple_row_map.empty()) {
+        for (auto & r : idx) {
+            r = (int32_t) model.ple_row_map[(uint32_t) r];
+        }
+    } else if (!model.ple_row_bitmap.empty()) {
+        const uint32_t n_sel = (uint32_t) (model.per_layer_tok_embd->ne[1]
+                                           - (int64_t) hparams.ple_n_heads);
+        const auto * heads = hparams.ple_head_offsets.data();
+        for (auto & r : idx) {
+            const uint32_t id = (uint32_t) r;
+            const uint32_t w = id >> 5;
+            const uint32_t bit = id & 31;
+            if (model.ple_row_bitmap[w] & (1u << bit)) {
+                r = (int32_t) (model.ple_row_prefix[w]
+                               + __builtin_popcount(model.ple_row_bitmap[w] & ((1u << bit) - 1)));
+            } else {
+                const auto it = std::upper_bound(heads, heads + hparams.ple_n_heads, id);
+                const int h = int(it - heads) - 1;
+                r = (int32_t) (n_sel + (uint32_t) h);
             }
         }
     }

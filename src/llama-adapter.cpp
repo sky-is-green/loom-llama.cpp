@@ -156,13 +156,24 @@ static bool taardis_ends_with(const std::string & s, const std::string & suffix)
 }
 
 static bool taardis_virtual_target(const std::string & name) {
-    return taardis_ends_with(name, ".ffn_moe_out.weight");
+    return taardis_ends_with(name, ".ffn_moe_out.weight") ||
+           taardis_ends_with(name, ".attn_out.weight");
 }
 
 static const ggml_tensor * taardis_virtual_anchor(const llama_model & model, const std::string & name) {
     if (taardis_ends_with(name, ".ffn_moe_out.weight")) {
         // blk.N.ffn_moe_out.weight -> blk.N.ffn_gate_inp.weight
         return model.get_tensor((name.substr(0, name.size() - std::string("ffn_moe_out.weight").size()) + "ffn_gate_inp.weight").c_str());
+    }
+    if (taardis_ends_with(name, ".attn_out.weight")) {
+        // full attention -> attn_output, linear attention -> ssm_out
+        const std::string prefix = name.substr(0, name.size() - std::string("attn_out.weight").size());
+        if (const auto * t = model.get_tensor((prefix + "attn_output.weight").c_str())) {
+            return t;
+        }
+        if (const auto * t = model.get_tensor((prefix + "ssm_out.weight").c_str())) {
+            return t;
+        }
     }
     return nullptr;
 }

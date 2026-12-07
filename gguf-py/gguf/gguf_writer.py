@@ -1903,6 +1903,33 @@ class GGUFWriter:
             kv_data += self._pack("Q", len(encoded_val))
             kv_data += encoded_val
         elif vtype == GGUFValueType.ARRAY:
+            if isinstance(val, np.ndarray):
+                # bulk path for big integer/float arrays (e.g. a 160M row map)
+                np_types = {
+                    np.dtype(np.uint8): GGUFValueType.UINT8,
+                    np.dtype(np.int8): GGUFValueType.INT8,
+                    np.dtype(np.uint16): GGUFValueType.UINT16,
+                    np.dtype(np.int16): GGUFValueType.INT16,
+                    np.dtype(np.uint32): GGUFValueType.UINT32,
+                    np.dtype(np.int32): GGUFValueType.INT32,
+                    np.dtype(np.uint64): GGUFValueType.UINT64,
+                    np.dtype(np.int64): GGUFValueType.INT64,
+                    np.dtype(np.float32): GGUFValueType.FLOAT32,
+                    np.dtype(np.float64): GGUFValueType.FLOAT64,
+                    np.dtype(np.bool_): GGUFValueType.BOOL,
+                }
+                if val.ndim != 1 or val.size == 0:
+                    raise ValueError("Invalid GGUF metadata array shape")
+                ltype = np_types.get(val.dtype)
+                if ltype is None:
+                    raise ValueError(f"Unsupported GGUF metadata array dtype {val.dtype}")
+                kv_data += self._pack("I", ltype)
+                kv_data += self._pack("Q", val.size)
+                arr = np.ascontiguousarray(val)
+                if self.endianess == GGUFEndian.BIG:
+                    arr = arr.astype(arr.dtype.newbyteorder(">"))
+                kv_data += arr.tobytes()
+                return bytes(kv_data)
 
             if not isinstance(val, Sequence):
                 raise ValueError("Invalid GGUF metadata array, expecting sequence")
