@@ -2965,11 +2965,58 @@ struct llama_model_qwen4exp : public llama_model_base {
         std::pair<ggml_tensor *, ggml_tensor *> build_qkvz(
                     ggml_tensor * input,
                             int   il);
+
+        // cache slot of the layer being built (-1 outside a loop, where no adapter is applied)
+        int loop_slot = -1;
+
+        // y + (x @ A^T) @ B^T for the loop adapter's target on the current cache slot
+        ggml_tensor * loop_lora_apply(const char * target, ggml_tensor * x, ggml_tensor * y);
     };
 
     // MTP draft head: one QSA block after the trunk, fed by the trunk's hc-wide residual
     struct graph_mtp : public graph {
         graph_mtp(const llm_graph_params & params);
+    };
+
+    // optional recurrent depth: the core [loop_start, loop_end) runs loop_passes times,
+    // later passes get their own cache slots after the physical layers and share the physical weights
+    void post_arch_tensors(llama_model_loader & ml) override;
+    bool shares_layer_weights() const override { return loop_passes > 1; }
+    void load_phys_tensors(llama_model_loader & ml);
+    int  layer_phys(int il) const { return il < n_phys ? il : (int) loop_start + (il - n_phys) % (int) (loop_end - loop_start); }
+
+    struct loop_mixer {
+        int il = -1;                  // physical layer the mixer runs before
+        ggml_tensor * norm  = nullptr; // [n_embd, hc], already 1 + w
+        ggml_tensor * mix_a = nullptr; // [hc*n_embd, rank]
+        ggml_tensor * mix_b = nullptr; // [rank, hc*n_embd]
+        ggml_tensor * gamma = nullptr; // [n_embd, hc, passes - 1]
+        ggml_tensor * opd   = nullptr; // [n_embd, hc, passes - 1], 1 + delta_kappa
+    };
+
+    // one per-pass/coda low-rank pair, keyed by cache slot and target name
+    struct loop_lora {
+        ggml_tensor * a = nullptr; // [in, rank]
+        ggml_tensor * b = nullptr; // [rank, out]
+    };
+    std::vector<std::map<std::string, loop_lora>> loop_loras; // indexed by cache slot
+
+    int      n_phys        = 0;
+    uint32_t loop_start    = 0;
+    uint32_t loop_end      = 0;
+    uint32_t loop_passes   = 1;
+    float    loop_cd_omega = 0.0f;
+    ggml_tensor * loop_norm_s  = nullptr; // [n_embd, hc], already 1 + w
+    ggml_tensor * loop_norm_a  = nullptr;
+    ggml_tensor * loop_entry_a = nullptr; // [2*hc*n_embd, rank]
+    ggml_tensor * loop_entry_b = nullptr; // [rank, hc*n_embd]
+    ggml_tensor * loop_gs      = nullptr; // [n_embd, hc, passes - 1]
+    ggml_tensor * loop_gm      = nullptr; // [n_embd, hc, passes - 1]
+    std::vector<loop_mixer> loop_mixers;
+    llama_hparams hparams_file; // hparams as stored in the file, for loading the physical tensors
+
+    struct graph_loop : public graph {
+        graph_loop(const llm_graph_params & params);
     };
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
