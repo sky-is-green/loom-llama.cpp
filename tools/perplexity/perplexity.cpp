@@ -17,12 +17,15 @@
 #include <mutex>
 #include <random>
 #include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
 #if defined(_MSC_VER)
 #pragma warning(disable: 4244 4267) // possible loss of data
 #endif
+
+static std::string g_dump_nextn;
 
 struct results_perplexity {
     std::vector<llama_token> tokens;
@@ -472,6 +475,23 @@ static results_perplexity perplexity(llama_context * ctx, const common_params & 
         logits_stream.write(reinterpret_cast<const char *>(&n_ctx), sizeof(n_ctx));
     }
 
+    std::ofstream dump_stream;
+    int n_embd_nextn = 0;
+    if (!g_dump_nextn.empty()) {
+        n_embd_nextn = llama_model_n_embd_nextn(model);
+        dump_stream.open(g_dump_nextn, std::ios::binary);
+        if (!dump_stream.is_open()) {
+            LOG_ERR("%s: failed to open %s for writing\n", __func__, g_dump_nextn.c_str());
+            return {};
+        }
+        const uint32_t magic = 0x4D545048; // HPTM
+        const uint32_t nc = (uint32_t) n_ctx;
+        dump_stream.write((const char *) &magic, sizeof(magic));
+        dump_stream.write((const char *) &n_embd_nextn, sizeof(n_embd_nextn));
+        dump_stream.write((const char *) &nc, sizeof(nc));
+        LOG_INF("%s: dumping h_nextn to %s (dim %d, ctx %d)\n", __func__, g_dump_nextn.c_str(), n_embd_nextn, n_ctx);
+    }
+
     auto tim1 = std::chrono::high_resolution_clock::now();
     LOG_INF("%s: tokenizing the input ..\n", __func__);
 
@@ -560,6 +580,8 @@ static results_perplexity perplexity(llama_context * ctx, const common_params & 
             const int batch_size  = std::min(end - batch_start, n_batch);
 
             int n_outputs = 0;
+            std::vector<llama_token> batch_tokens;
+            batch_tokens.reserve((size_t) n_seq_batch * batch_size);
 
             batch.clear();
             for (int seq = 0; seq < n_seq_batch; seq++) {
@@ -577,6 +599,7 @@ static results_perplexity perplexity(llama_context * ctx, const common_params & 
                     const llama_pos pos = j*n_batch + k;
                     const bool need_logits = pos >= first;
                     batch.add(tokens[seq_start + k], pos, seq, need_logits);
+                    batch_tokens.push_back(tokens[seq_start + k]);
                     n_outputs += need_logits;
                 }
 
@@ -587,6 +610,24 @@ static results_perplexity perplexity(llama_context * ctx, const common_params & 
             if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get())) {
                 LOG_INF("%s : failed to decode\n", __func__);
                 return {tokens, -1, logit_history, prob_history};
+            }
+
+            if (dump_stream.is_open()) {
+                std::vector<uint16_t> row(n_embd_nextn);
+                for (size_t bi = 0; bi < batch_tokens.size(); ++bi) {
+                    const int32_t tok = batch_tokens[bi];
+                    const float * h = llama_get_embeddings_nextn_ith(ctx, (int32_t) bi);
+                    if (h == nullptr) {
+                        LOG_ERR("%s: h_nextn row %zu is null\n", __func__, bi);
+                        dump_stream.close();
+                        return {tokens, -1, logit_history, prob_history};
+                    }
+                    for (int d = 0; d < n_embd_nextn; ++d) {
+                        row[d] = ggml_fp32_to_fp16(h[d]);
+                    }
+                    dump_stream.write((const char *) &tok, sizeof(tok));
+                    dump_stream.write((const char *) row.data(), (size_t) n_embd_nextn * sizeof(uint16_t));
+                }
             }
 
             if (num_batches > 1 && n_outputs > 0) {
@@ -1817,6 +1858,8 @@ static void kl_divergence(llama_context * ctx, const common_params & params) {
             const int batch_size  = std::min(end - batch_start, n_batch);
 
             int n_outputs = 0;
+            std::vector<llama_token> batch_tokens;
+            batch_tokens.reserve((size_t) n_seq_batch * batch_size);
 
             batch.clear();
             for (int seq = 0; seq < n_seq_batch; seq++) {
@@ -2025,6 +2068,17 @@ int llama_perplexity(int argc, char ** argv) {
 
     common_init();
 
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::strcmp(argv[i], "--dump-nextn") == 0) {
+            g_dump_nextn = argv[i + 1];
+            for (int j = i; j + 2 < argc; ++j) {
+                argv[j] = argv[j + 2];
+            }
+            argc -= 2;
+            --i;
+        }
+    }
+
     if (!common_params_parse(argc, argv, params, LLAMA_EXAMPLE_PERPLEXITY)) {
         return 1;
     }
@@ -2067,6 +2121,15 @@ int llama_perplexity(int argc, char ** argv) {
     if (ctx == nullptr) {
         LOG_ERR("%s: failed to create context\n", __func__);
         return 1;
+    }
+
+    if (!g_dump_nextn.empty()) {
+        if (llama_model_n_embd_nextn(model) <= 0) {
+            LOG_ERR("%s: --dump-nextn: model has no MTP/nextn block\n", __func__);
+            return 1;
+        }
+        llama_set_embeddings_nextn(ctx, true, false);
+        LOG_INF("%s: nextn embeddings on (dim %d)\n", __func__, llama_model_n_embd_nextn(model));
     }
 
     const int n_ctx_train = llama_model_n_ctx_train(model);

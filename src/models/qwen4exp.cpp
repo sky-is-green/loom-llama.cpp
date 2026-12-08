@@ -778,6 +778,13 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
         res->t_h_nextn = h_nextn;
     }
 
+    // when h_nextn keeps all rows, narrow logits/embd back to the requested output rows
+    if (crop_after_nextn(inp_out_ids)) {
+        res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
+        res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
+        res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
+    }
+
     // the final mixer is the output norm: there is no separate one
     hc_mix head_mix = build_hc_mix(res_hc,
             model.hc_head_norm, model.hc_head_down, model.hc_head_up,
