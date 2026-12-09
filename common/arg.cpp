@@ -3003,7 +3003,8 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
     add_opt(common_arg(
         {"-dev", "--device"}, "<dev1,dev2,..>",
         "comma-separated list of devices to use for offloading (none = don't offload)\n"
-        "use --list-devices to see a list of available devices",
+        "use --list-devices to see a list of available devices\n"
+        "multiple devices require --split-mode layer, row, or tensor",
         [](common_params & params, const std::string & value) {
             params.devices = parse_device_list(value);
         }
