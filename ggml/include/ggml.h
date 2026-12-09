@@ -279,7 +279,8 @@ extern "C" {
         GGML_TYPE_Q1_0    = 41,
         GGML_TYPE_Q2_0    = 42,
         GGML_TYPE_F8_E4M3 = 43,
-        GGML_TYPE_COUNT   = 44,
+        GGML_TYPE_Q4_0_G128 = 147, // 4-bit, group 128 (Facet PLE table)
+        GGML_TYPE_COUNT   = 148,
     };
 
     // [TAG_GGML_PREC]

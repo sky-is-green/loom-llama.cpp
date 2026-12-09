@@ -198,6 +198,17 @@ typedef struct {
 } block_q4_0;
 static_assert(sizeof(block_q4_0) == sizeof(ggml_half) + QK4_0 / 2, "wrong q4_0 block size/padding");
 
+// Q4_0_G128: one fp16 scale per 128 weights, 4-bit codes.  Standard Q4_0
+// nibble order: low nibble = element j, high nibble = element j+64.
+#define QK_Q4_0_G128 128
+#define QI_Q4_0_G128 (QK_Q4_0_G128 / 32)
+#define QR_Q4_0_G128 2
+typedef struct {
+    ggml_half d;                 // delta (scale)
+    uint8_t qs[QK_Q4_0_G128 / 2];    // 4 bits per element
+} block_q4_0_g128;
+static_assert(sizeof(block_q4_0_g128) == sizeof(ggml_half) + QK_Q4_0_G128 / 2, "wrong q4_0_g128 block size/padding");
+
 #define QK4_1 32
 typedef struct {
     GGML_EXTENSION union {

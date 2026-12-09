@@ -479,6 +479,56 @@ void dequantize_row_q4_0(const block_q4_0 * GGML_RESTRICT x, float * GGML_RESTRI
     }
 }
 
+// Q4_0_G128 (type 147): one fp16 scale per 128 weights, 4-bit codes.
+// Symmetric amax/7 scale; codes -7..7 stored as 1..15, matching rco_alloc.
+void dequantize_row_q4_0_g128(const block_q4_0_g128 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
+    static const int qk = QK_Q4_0_G128;
+
+    assert(k % qk == 0);
+
+    const int nb = k / qk;
+
+    for (int i = 0; i < nb; i++) {
+        const float d = GGML_FP16_TO_FP32(x[i].d);
+
+        for (int j = 0; j < qk / 2; ++j) {
+            const uint8_t q = x[i].qs[j];
+            y[i*qk + j]        = ((int)(q & 0x0F) - 8) * d;
+            y[i*qk + qk/2 + j] = ((int)(q >>   4) - 8) * d;
+        }
+    }
+}
+
+void quantize_row_q4_0_g128_ref(const float * GGML_RESTRICT x, block_q4_0_g128 * GGML_RESTRICT y, int64_t k) {
+    static const int qk = QK_Q4_0_G128;
+
+    assert(k % qk == 0);
+
+    const int nb = k / qk;
+
+    for (int i = 0; i < nb; i++) {
+        float amax = 0.0f;
+        for (int j = 0; j < qk; j++) {
+            const float a = fabsf(x[i*qk + j]);
+            if (a > amax) amax = a;
+        }
+
+        const float d = amax / 7.0f;
+        y[i].d = GGML_FP32_TO_FP16(d);
+
+        const float d16 = GGML_FP16_TO_FP32(y[i].d);
+        const float id  = d16 > 0.0f ? 1.0f / d16 : 0.0f;
+
+        for (int j = 0; j < qk / 2; ++j) {
+            int q0 = (int)roundf(x[i*qk + j] * id);
+            int q1 = (int)roundf(x[i*qk + qk/2 + j] * id);
+            q0 = q0 < -7 ? -7 : (q0 > 7 ? 7 : q0);
+            q1 = q1 < -7 ? -7 : (q1 > 7 ? 7 : q1);
+            y[i].qs[j] = (uint8_t)((q0 + 8) | ((q1 + 8) << 4));
+        }
+    }
+}
+
 void dequantize_row_q4_1(const block_q4_1 * GGML_RESTRICT x, float * GGML_RESTRICT y, int64_t k) {
     static const int qk = QK4_1;
 
