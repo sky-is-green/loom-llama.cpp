@@ -607,6 +607,7 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
     { LLM_TENSOR_LOOP_FFN_CTRL_GAIN,                     "blk.%d.loop_ffn_ctrl_gain" },
     { LLM_TENSOR_LOOP_FFN_CTRL_FORGET,                   "blk.%d.loop_ffn_ctrl_forget" },
     { LLM_TENSOR_LOOP_INFO,                              "loop.info" },
+    { LLM_TENSOR_LOOP_K,                                 "loop.k" },
     { LLM_TENSOR_LOOP_ENTRY_NORM_S,                      "loop%d.entry_norm_s" },
     { LLM_TENSOR_LOOP_ENTRY_NORM_A,                      "loop%d.entry_norm_a" },
     { LLM_TENSOR_LOOP_ENTRY_A,                           "loop%d.entry_a" },
@@ -1295,6 +1296,7 @@ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
     {LLM_TENSOR_LOOP_FFN_CTRL_FORGET,       {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
     // the loop bundles are indexed by pass count (loop%d) or by layer and pass count
     {LLM_TENSOR_LOOP_INFO,                  {LLM_TENSOR_LAYER_INPUT,     GGML_OP_NONE}},
+    {LLM_TENSOR_LOOP_K,                     {LLM_TENSOR_LAYER_INPUT,     GGML_OP_NONE}},
     {LLM_TENSOR_LOOP_ENTRY_NORM_S,          {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_LOOP_ENTRY_NORM_A,          {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_LOOP_ENTRY_A,               {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},

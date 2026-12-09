@@ -3005,6 +3005,8 @@ struct llama_model_qwen4exp : public llama_model_base {
     uint32_t loop_start    = 0;
     uint32_t loop_end      = 0;
     uint32_t loop_passes   = 1;
+    std::array<int32_t, 8> loop_pass_k = {}; // optional per-pass expert count, from loop.k.weight
+    bool     has_loop_k    = false;
     float    loop_cd_omega = 0.0f;
     ggml_tensor * loop_norm_s  = nullptr; // [n_embd, hc], already 1 + w
     ggml_tensor * loop_norm_a  = nullptr;

@@ -51,10 +51,9 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
                                         ml.llm_kv(LLM_KV_HYPER_CONNECTION_COUNT).c_str(), hparams.dsv4_hc_mult));
     }
     qwen4exp_require_nonzero(ml, LLM_KV_HYPER_CONNECTION_LOW_RANK, hparams.hc_low_rank);
-    hparams.n_embd_out_impl = hparams.dsv4_hc_mult * hparams.n_embd;
-    // the target h_nextn row is the hc-wide residual; the MTP eh_proj folds
-    // the hc streams back to the 2048-wide token path internally.
-    hparams.n_embd_nextn_impl = hparams.n_embd_out_impl;
+    // the trunk output stays n_embd wide; only the MTP h_nextn state is hc-wide
+    // (the MTP eh_proj folds the hc streams back to the token path internally)
+    hparams.n_embd_nextn_impl = hparams.dsv4_hc_mult * hparams.n_embd;
 
     ml.get_key(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, hparams.indexer_n_head);
     ml.get_key(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, hparams.indexer_head_size);
@@ -221,6 +220,16 @@ void llama_model_qwen4exp::load_arch_hparams(llama_model_loader & ml) {
     const size_t   n_slot = n_phys + (size_t) (loop_passes - 1)*width;
     if (n_slot > LLAMA_MAX_LAYERS) {
         throw std::runtime_error(format("qwen4exp loop: %zu cache slots exceed the maximum of %d", n_slot, LLAMA_MAX_LAYERS));
+    }
+    // optional per-pass expert count, stored next to the loop weights
+    if (const auto * w = ml.get_weight("loop.k.weight")) {
+        const int64_t n = ggml_nelements(w->tensor);
+        if (w->tensor->type != GGML_TYPE_I32 || n > (int64_t) loop_pass_k.size()) {
+            throw std::runtime_error("qwen4exp loop: loop.k.weight must hold up to 8 I32 values");
+        }
+        ml.files.at(w->idx)->seek(w->offs, SEEK_SET);
+        ml.files.at(w->idx)->read_raw(loop_pass_k.data(), (size_t) n*sizeof(int32_t));
+        has_loop_k = true;
     }
     LLAMA_LOG_WARN("%s: qwen4exp loop: %u passes over layers [%u, %u), LoopCD omega %.3f, %zu cache slots\n",
             __func__, loop_passes, loop_start, loop_end, loop_cd_omega, n_slot);
@@ -438,6 +447,11 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         create_tensor(tn(LLM_TENSOR_LOOP_INFO, "weight"),
                 { ml.get_weight(tn(LLM_TENSOR_LOOP_INFO, "weight").str().c_str())->tensor->ne[0] }, TENSOR_NOT_REQUIRED | TENSOR_SKIP);
     }
+    if (ml.get_weight(tn(LLM_TENSOR_LOOP_K, "weight").str().c_str())) {
+        // read at load time from the file (see load_arch_hparams), not used by the graph
+        create_tensor(tn(LLM_TENSOR_LOOP_K, "weight"),
+                { ml.get_weight(tn(LLM_TENSOR_LOOP_K, "weight").str().c_str())->tensor->ne[0] }, TENSOR_NOT_REQUIRED | TENSOR_SKIP);
+    }
     // a file can hold loop files for several pass counts, only the selected one is used
     for (int T = 2; T <= 8; ++T) {
         const std::string name_a = tn(LLM_TENSOR_LOOP_ENTRY_A, "weight", T).str();
@@ -531,6 +545,22 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
 void llama_model_qwen4exp::post_arch_tensors(llama_model_loader &) {
     if (loop_passes <= 1) {
         return;
+    }
+    if (has_loop_k) {
+        const int width = (int) (loop_end - loop_start);
+        for (uint32_t p = 0; p < loop_passes; ++p) {
+            const int32_t k = loop_pass_k[p];
+            if (k <= 0) {
+                continue;
+            }
+            const int lo = p == 0 ? (int) loop_start : n_phys + (int) (p - 1)*width;
+            const int hi = p == 0 ? (int) loop_end   : lo + width;
+            for (int il = lo; il < hi; ++il) {
+                hparams.n_expert_used_arr[il] = (uint32_t) k;
+            }
+        }
+        LLAMA_LOG_WARN("%s: qwen4exp loop: expert_used per pass = [%d, %d]\n",
+                __func__, loop_pass_k[0], loop_pass_k[1]);
     }
     // share the physical weights, each cache slot keeps its own KV, indexer and recurrent state
     for (int il = n_phys; il < (int) hparams.n_layer_all; ++il) {
@@ -805,7 +835,7 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     ASSERT_EMBD_OR_TOKEN(ubatch);
 
     const int64_t hc = hparams.dsv4_hc_mult;
-    GGML_ASSERT(hparams.n_embd_out() == (uint32_t) (n_embd*hc) && "qwen4exp MTP hidden width mismatch");
+    GGML_ASSERT(hparams.n_embd_nextn() == (uint32_t) (n_embd*hc) && "qwen4exp MTP hidden width mismatch");
 
     const int il = hparams.n_layer();
     const auto & layer = model.layers[il];
@@ -813,7 +843,7 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     GGML_ASSERT(layer.nextn.eh_proj && layer.nextn.enorm && layer.nextn.hnorm && layer.nextn.hc_head_norm &&
             "MTP block missing, load the model with MTP enabled");
 
-    auto inp = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_out());
+    auto inp = std::make_unique<llm_graph_input_embd_h>(hparams.n_embd_inp(), hparams.n_embd_nextn());
 
     inp->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
     ggml_set_input(inp->tokens);
@@ -821,7 +851,7 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     inp->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.n_embd_inp(), n_tokens);
     ggml_set_input(inp->embd);
 
-    inp->h = build_inp_embd_state(inp.get(), hparams.n_embd_out());
+    inp->h = build_inp_embd_state(inp.get(), hparams.n_embd_nextn());
 
     ggml_tensor * tok_embd;
     if (ubatch.token) {
@@ -1512,7 +1542,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_ffn(ggml_tensor * cur, co
             model.layers[il].ffn_gate_exps,
             model.layers[il].ffn_down_exps,
             nullptr,
-            n_expert, n_expert_used,
+            n_expert, (int64_t) hparams.n_expert_used(il),
             LLM_FFN_SILU, true,
             hparams.expert_weights_scale,
             LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX, il,
