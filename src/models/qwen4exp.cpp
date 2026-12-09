@@ -6,6 +6,14 @@
 #include <algorithm>
 #include <cinttypes>
 
+// portable popcount for MSVC, which has no __builtin_popcount
+static int qwen4exp_popcount32(uint32_t x) {
+    x = x - ((x >> 1) & 0x55555555u);
+    x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+    x = (x + (x >> 4)) & 0x0f0f0f0fu;
+    return (int) ((x * 0x01010101u) >> 24);
+}
+
 // bad metadata must be catchable: GGML_ASSERT aborts the whole process
 static void qwen4exp_require_nonzero(const llama_model_loader & ml, llm_kv kid, uint32_t value) {
     if (value == 0) {
@@ -1730,7 +1738,7 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
             const uint32_t bit = id & 31;
             if (model.ple_row_bitmap[w] & (1u << bit)) {
                 r = (int32_t) (model.ple_row_prefix[w]
-                               + __builtin_popcount(model.ple_row_bitmap[w] & ((1u << bit) - 1)));
+                               + qwen4exp_popcount32(model.ple_row_bitmap[w] & ((1u << bit) - 1)));
             } else {
                 const auto it = std::upper_bound(heads, heads + hparams.ple_n_heads, id);
                 const int h = int(it - heads) - 1;
