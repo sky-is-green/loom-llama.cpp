@@ -1,103 +1,110 @@
-# llama.cpp
+# loom-llama.cpp
 
-![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
+A llama.cpp fork for the **Facet** model family and the RDNA3 inference path.
 
-<div align="center">
+Facet is importance-aware IQ quantization for Qwen4 MoE. This engine adds the
+`Q4_0_G128` PLE table container (type 147), the separate PLE shard, in-file
+MTP, and the F16 vision projector.
 
-<b>LLM inference in C/C++</b>
+The **Scion** ternary container types (`Q2_0_G128`, `TQ1_0_G128`, `Q4X160`)
+are not part of the v1.0.1 build. Scion users should stay on
+[`loom-v1.0.0`](https://github.com/sky-is-green/loom-llama.cpp/releases/tag/loom-v1.0.0).
+Scion is ternary plus trained corrections; Facet is non-ternary IQ
+quantization. The model files do not mix.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Release](https://img.shields.io/github/v/release/ggml-org/llama.cpp?color=brightgreen)](https://github.com/ggml-org/llama.cpp/releases?q=tag:v1)
-[![Nightly](https://img.shields.io/github/v/release/ggml-org/llama.cpp?label=nightly&filter=b*&color=orange)](https://github.com/ggml-org/llama.cpp/releases?q=b)
-[![Server](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/server.yml?label=Server)](https://github.com/ggml-org/llama.cpp/actions/workflows/server.yml)
-[![Docker](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/docker.yml?label=Docker)](https://github.com/ggml-org/llama.cpp/actions/workflows/docker.yml)
-[![Winget](https://img.shields.io/github/actions/workflow/status/ggml-org/llama.cpp/winget.yml?label=Winget)](https://github.com/ggml-org/llama.cpp/actions/workflows/winget.yml)
+## v1.0.1 engine
 
-[v1.0.0](https://huggingface.co/blog/ggml-org/llama-cpp-v1) / [ggml](https://github.com/ggml-org/ggml) / [ops](https://github.com/ggml-org/llama.cpp/blob/master/docs/ops.md) / [maintainer PRs](https://github.com/ggml-org/llama.cpp/pulls?q=is%3Apr%20is%3Aopen%20draft%3AFalse%20(author%3Asanmai%20OR%20author%3Argerganov%20OR%20author%3AKitaitiMakoto%20OR%20author%3Adanbev%20OR%20author%3Aaldehir%20OR%20author%3Amax-krasnyansky%20OR%20author%3ACISC%20OR%20author%3Aggerganov%20OR%20author%3Aam17an%20OR%20author%3Ajhen0409%20OR%20author%3Abartowski1182%20OR%20author%3Anikwen%20OR%20author%3Ahipudding%20OR%20author%3Aravi9%20OR%20author%3AServeurpersoCom%20OR%20author%3Athelittlefireman%20OR%20author%3Apwilkin%20OR%20author%3Areeselevine%20OR%20author%3Angxson%20OR%20author%3Ajeffbolznv%20OR%20author%3Amarty1885%20OR%20author%3A0cc4m%20OR%20author%3ATitaniumtown%20OR%20author%3Aangt%20OR%20author%3AIMbackK%20OR%20author%3Aarthw%20OR%20author%3AJohannesGaessler%20OR%20author%3AORippler%20OR%20author%3Aruixiang63%20OR%20author%3Axctan%20OR%20author%3AmasterFoad%20OR%20author%3Aallozaur%20OR%20author%3AAndreas-Krebbel%20OR%20author%3Ayomaytk%20OR%20author%3Aaendk%20OR%20author%3Awine99%20OR%20author%3Agaugarg-nv%20OR%20author%3Ataronaeo%20OR%20author%3Aforforever73%20OR%20author%3Achaxu01%20OR%20author%3Alhez%20OR%20author%3AAlekseiNikiforovIBM%20OR%20author%3Anetrunnereve%20OR%20author%3Afairydreaming%20OR%20author%3Aynankani)%20sort%3Aupdated-desc) / [dev stats](https://github.com/ggml-org/llama.cpp-dev) / [lib llama API](https://github.com/ggml-org/llama.cpp/issues/9289) / [llama-server REST API](https://github.com/ggml-org/llama.cpp/issues/9291)
+v1.0.1 is built from the RDNA3-optimized fork
+[`stew675/llama-cpp-rdna-boosts`](https://github.com/stew675/llama-cpp-rdna-boosts)
+release **r463** (upstream `8e821c729`), with these Loom changes:
 
-</div>
+- `Q4_0_G128` (type 147) for the Facet PLE table: CPU and HIP/CUDA
+  dequantization, get-rows, conversion, and type traits.
+- One GPU by default (`LLAMA_SPLIT_MODE_NONE`). Multiple `--device` entries
+  require an explicit `--split-mode layer`, `row`, or `tensor`.
+- The Loom release and model-card documentation.
 
-## Description
+The fork's RDNA3 work includes the tile/band flash-attention family, quantized
+MMVQ/MMQ paths, MoE MMB and top-k routing, small-kernel fusion, and adaptive
+MTP. The full r463 patch set is present in the branch history.
 
-The main goal of `llama.cpp` is to enable LLM (and MLLM) inference with minimal setup and state-of-the-art performance on a wide range of hardware - locally and in the cloud.
+### Measured on one RX 7900 XT
 
-The `llama.cpp` project is built on top of the [ggml](https://github.com/ggml-org/ggml) library.
+Facet Qwen4 35B A4B, IQ2_XS/IQ2_S body + Q4_0_G128 PLE table, 16k context,
+`-np 1 -ngl 99 -fa on`, 512 generated tokens, temperature 0:
 
-## Quick start
+| engine | MTP | decode tok/s | draft acceptance |
+|---|---|---:|---:|
+| Loom v1.0.0 | off | 61.2 | — |
+| Loom v1.0.0 | `draft-mtp` n=2 | 76.7 | 0.507 |
+| **Loom v1.0.1** | off | **78.6** | — |
+| **Loom v1.0.1** | `draft-mtp` n=2 | **114.7** | 0.556 |
 
-A few options to get `llama.cpp` installed on your machine:
+Vision (368-token image prompt): 526.5 -> 666.1 prefill tok/s, 58.2 -> 76.5
+decode tok/s. Fixed MTP n=2 was faster than the fork's adaptive mode on this
+workload (107.0 tok/s), so the recommended setting stays fixed at n=2.
+
+## Facet Qwen4 quickstart
 
 ```bash
-# curl
-curl -LsSf https://llama.app/install.sh | sh
-
-# powershell
-irm https://llama.app/install.ps1 | iex
+./bin/llama-server \
+  -m Facet-Qwen4-35B-A4B-small-IQ2_XS-IQ2_S.gguf \
+  --ple Facet-Qwen4-35B-A4B-table-PLE.gguf \
+  --mmproj Facet-Qwen4-35B-A4B-mmproj-F16.gguf \
+  -c 16384 -np 1 -ngl 99 -fa on -t 8 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --jinja
 ```
 
-- Visit https://llama.app and follow the instructions
-- Run with Docker - see our [Docker documentation](docs/docker.md)
-- Download pre-built binaries from the [releases page](https://github.com/ggml-org/llama.cpp/releases)
-- Build from source by cloning this repository - check out [our build guide](docs/build.md)
+The Facet body and table are on Hugging Face. The table is 10.56 GB and stays
+on host/SSD; the projector is 0.90 GB. See the Facet repository for the model
+cards, hashes, and method.
 
-Once installed:
+## Container types
 
-```sh
-# Download and run a model directly from Hugging Face
-llama cli -hf ggml-org/Qwen3.5-0.8B-GGUF
+| id | name | layout | family |
+|---:|---|---|---|
+| 147 | `Q4_0_G128` | 128 weights per block, 4-bit, group 128 | Facet |
 
-# Launch OpenAI-compatible API server
-llama serve -hf ggml-org/Qwen3.5-0.8B-GGUF
+The Facet body and expert types are standard IQ2/IQ3, Q6_K, Q5_K, Q8_0, and
+F16.
+
+## Build
+
+HIP:
+
+```bash
+cmake -B build-hip -DGGML_HIP=ON -DCMAKE_BUILD_TYPE=Release \
+  -DAMDGPU_TARGETS=gfx1100 \
+  -DGGML_HIP_NO_VMM=ON -DGGML_HIP_RCCL=OFF \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
+  -DLLAMA_CURL=OFF
+cmake --build build-hip -j
 ```
 
-<table align="center">
-    <tr>
-        <td align="center" width=50%>
-            <img width="1310" height="888" alt="VLM session with `llama cli`" src="https://github.com/user-attachments/assets/88726b48-1713-48aa-a525-95a02e78afc4" />
-            <i>VLM session with <b>llama cli</b></i>
-        </td>
-        <td align="center">
-            <img width="1392" height="958" alt="Llama Chat, the built-in chat app, against `llama serve` running Qwen 3.6" src="https://github.com/user-attachments/assets/b402f972-2e32-4def-8771-8d849f08cf2e" />
-            <i>Llama Chat, the built-in chat app, against <b>llama serve</b></i>
-        </td>
-    </tr>
-<table>
+CUDA:
 
-## Documentation
+```bash
+cmake -B build-cuda -DGGML_CUDA=ON \
+  -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
+  -DGGML_CUDA_NCCL=OFF -DLLAMA_CURL=OFF
+cmake --build build-cuda -j
+```
 
-#### Tools
+`LLAMA_USE_PREBUILT_UI=OFF` is required on hosts that cannot reach the HF UI
+bucket. `GGML_CUDA_NCCL=OFF` is the single-GPU build; NCCL 2.14 lacks
+`maxCTAs`.
 
-- [cli](tools/cli/README.md)
-- [completion](tools/completion/README.md)
-- [server](tools/server/README.md)
-- [Text-to-speech (TTS) models](docs/multimodal/tts.md)
-- [GBNF grammars](grammars/README.md)
+## Links
 
-#### Development
+- Facet family: https://github.com/sky-is-green/Facet
+- Engine: https://github.com/sky-is-green/loom-llama.cpp
+- RDNA fork: https://github.com/stew675/llama-cpp-rdna-boosts
+- Upstream: https://github.com/ggml-org/llama.cpp
 
-- [How to build](docs/build.md)
-- [Running on Docker](docs/docker.md)
-- [Build on Android](docs/android.md)
-- [Multi-GPU usage](docs/multi-gpu.md)
-- [Performance troubleshooting](docs/development/token_generation_performance_tips.md)
-- [GGML tips & tricks](https://github.com/ggml-org/llama.cpp/wiki/GGML-Tips-&-Tricks)
-- [XCFramework](docs/xcframework.md)
-- [Completions](docs/completions.md)
-- [Models](docs/models.md)
-- [Release process](docs/release.md)
+## License
 
-## Contributing
-
-- Contributors can open PRs
-- Collaborators will be invited based on contributions
-- Maintainers can push to branches in the `llama.cpp` repo and merge PRs into the `master` branch
-- Any help with managing issues, PRs and projects is very appreciated!
-- Read the [CONTRIBUTING.md](CONTRIBUTING.md) for more information
-
-## Acknowledgements
-
-- [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) - Single-header HTTP server, used by `llama-server` - MIT license
-- [nothings/stb](https://github.com/nothings/stb) - Single-header image format decoder, used by multimodal subsystem - Public domain
-- [nlohmann/json](https://github.com/nlohmann/json) - Single-header JSON library, used by various tools/examples - MIT License
-- [mackron/miniaudio](https://github.com/mackron/miniaudio) - Single-header audio format decoder, used by multimodal subsystem - Public domain
-- [sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) - Single-header process launching solution for C and C++ - Public domain
+MIT, same as upstream llama.cpp. See `LICENSE`. The RDNA3 kernel work is from
+`stew675/llama-cpp-rdna-boosts` and is used under the same MIT license.
