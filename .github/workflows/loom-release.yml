@@ -212,8 +212,45 @@ jobs:
           name: linux-x64-cpu
           path: pkg/*
 
+  linux-rocm:
+    runs-on: ubuntu-22.04
+    container: rocm/dev-ubuntu-22.04:7.0.2-complete
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Dependencies
+        run: |
+          apt-get update
+          apt-get install -y cmake ninja-build git
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_HIP=ON \
+            -DAMDGPU_TARGETS=gfx1100 \
+            -DGGML_HIP_NO_VMM=ON -DGGML_HIP_RCCL=OFF \
+            -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
+      - name: Build
+        run: cmake --build build --parallel 4 --target llama-cli llama-server llama-mtmd-cli llama-perplexity
+      - name: Package
+        run: |
+          name="loom-llama.cpp-${{ inputs.sha }}-linux-x64-rocm-gfx1100"
+          mkdir -p "pkg/$name/bin"
+          cp build/bin/llama-cli build/bin/llama-server build/bin/llama-mtmd-cli build/bin/llama-perplexity "pkg/$name/bin/"
+          cp build/bin/*.so* "pkg/$name/bin/" 2>/dev/null || true
+          cp LICENSE README.md "pkg/$name/"
+          cp RUNNING.md "pkg/$name/"
+          tar -czf "pkg/$name.tar.gz" -C pkg "$name"
+          sha256sum "pkg/$name.tar.gz" | sed "s#pkg/##" > "pkg/$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-rocm
+          path: pkg/*
+
   release:
-    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu]
+    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu, linux-rocm]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
