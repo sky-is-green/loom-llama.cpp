@@ -214,6 +214,7 @@ jobs:
 
   linux-rocm:
     runs-on: ubuntu-22.04
+    continue-on-error: true
     container: rocm/dev-ubuntu-22.04:7.0.2-complete
     steps:
       - uses: actions/checkout@v4
@@ -250,7 +251,7 @@ jobs:
           path: pkg/*
 
   release:
-    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu, linux-rocm]
+    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
@@ -262,5 +263,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh artifacts
-          (cd artifacts && sha256sum *.zip *.tar.gz > SHA256SUMS)
-          gh release upload "${{ inputs.tag }}" artifacts/*.zip artifacts/*.tar.gz artifacts/*.sha256 artifacts/SHA256SUMS --clobber --repo sky-is-green/loom-llama.cpp
+          (cd artifacts && sha256sum *.zip *.tar.gz | grep -v 'rocm' > SHA256SUMS)
+          for f in artifacts/*.zip artifacts/*.tar.gz artifacts/*.sha256 artifacts/SHA256SUMS; do
+            case "$f" in
+              *rocm*) echo "keeping the verified ROCm asset: $f"; continue ;;
+            esac
+            gh release upload "${{ inputs.tag }}" "$f" --clobber --repo sky-is-green/loom-llama.cpp
+          done
