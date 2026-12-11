@@ -19,7 +19,12 @@ vram() {
 }
 
 echo "== unified 6 GB test: cache=$CACHE MiB, GPU=$HIP_VISIBLE_DEVICES"
-"$BIN/llama-server" -m "$MODEL" --ple "$TABLE" -c 2048 -np 1 -ngl 99 -cmoe \
+if [ -n "${NCMOE:-}" ]; then
+  MOE_ARGS=(-ncmoe "$NCMOE")
+else
+  MOE_ARGS=(-cmoe)
+fi
+"$BIN/llama-server" -m "$MODEL" --ple "$TABLE" -c 2048 -np 1 -ngl 99 "${MOE_ARGS[@]}" \
   --moe-cache-mib "$CACHE" --jinja \
   --host 127.0.0.1 --port "$PORT" > "$W/loom-scion-absorb/unified-facet-6gb-server.log" 2>&1 &
 SRV=$!
