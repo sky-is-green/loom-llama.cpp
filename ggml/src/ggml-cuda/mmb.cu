@@ -11,6 +11,8 @@
 #include <vector>
 #include <unordered_set>
 
+#if defined(GGML_USE_HIP)
+
 namespace {
 
 typedef float v8f  __attribute__((ext_vector_type(8)));
@@ -2918,3 +2920,44 @@ void ggml_cuda_mmb_shadow_prepare(ggml_backend_cuda_context & ctx, const ggml_te
     g_mmb_shadow_bytes += bytes;
     static unsigned hits = 0; if (mmb_dbg() && (hits++ < 3 || (hits % 50) == 0)) fprintf(stderr, "MMB_SHADOW %s [%lld x %lld] -> BF16 (%.1f MB total)\n", w->name, (long long) w->ne[0], (long long) w->ne[1], g_mmb_shadow_bytes / 1048576.0);
 }
+
+#else // GGML_USE_HIP
+
+// MMB is an AMD WMMA/DPP path.  On CUDA the feature stays inactive; these stubs keep the
+// unconditional call sites in ggml-cuda.cu / mmq.cu / hyperconn.cu linkable.
+
+bool ggml_cuda_mmb_supported_mm  (const ggml_tensor *, const ggml_tensor *, const ggml_tensor *) { return false; }
+bool ggml_cuda_mmb_supported_mmid(const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *) { return false; }
+bool ggml_cuda_mmb_reads_bf16_act(const ggml_tensor *, const ggml_tensor *, const ggml_tensor *) { return false; }
+void ggml_cuda_mul_mat_mmb   (ggml_backend_cuda_context &, const ggml_tensor *, const ggml_tensor *, ggml_tensor *) { GGML_ABORT("MMB is an AMD path"); }
+void ggml_cuda_mul_mat_id_mmb(ggml_backend_cuda_context &, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, ggml_tensor *) { GGML_ABORT("MMB is an AMD path"); }
+void ggml_cuda_mmb_begin_graph() {}
+void ggml_cuda_mmb_yield_caches(const ggml_backend_cuda_context *) {}
+uint16_t * ggml_cuda_mmb_cache_reserve(ggml_backend_cuda_context &, const ggml_tensor *, size_t) { return nullptr; }
+const uint16_t * ggml_cuda_mmb_cache_lookup(const ggml_tensor *) { return nullptr; }
+uint16_t * ggml_cuda_mmb_slot_reserve(ggml_backend_cuda_context &, int, const ggml_tensor *, size_t) { return nullptr; }
+uint16_t * ggml_cuda_mmb_reserve_auto(ggml_backend_cuda_context &, const ggml_tensor *, size_t) { return nullptr; }
+void ggml_cuda_mmb_mark_bf16_slot(const ggml_tensor *, int) {}
+int  ggml_cuda_mmb_bf16_slot(const ggml_tensor *) { return -1; }
+void ggml_cuda_mmb_marks_clear() {}
+void ggml_cuda_mmb_set_active_ctx(const ggml_backend_cuda_context *) {}
+bool ggml_cuda_mmb_optimize_begin(const void *) { return false; }
+void ggml_cuda_mmb_compute_done() {}
+size_t ggml_cuda_mmb_marks_count() { return 0; }
+void ggml_cuda_mmb_mark_bf16_only(const ggml_tensor *) {}
+bool ggml_cuda_mmb_is_bf16_only(const ggml_tensor *) { return false; }
+void ggml_cuda_mmb_mark_bf16_copy(const ggml_tensor *) {}
+bool ggml_cuda_mmb_wants_bf16_copy(const ggml_tensor *) { return false; }
+bool ggml_cuda_mmb_gatemix() { return false; }
+bool ggml_cuda_mmb_hc16() { return false; }
+bool ggml_cuda_mmb_active() { return false; }
+bool ggml_cuda_mmb_down16() { return false; }
+bool ggml_cuda_mmb_res16() { return false; }
+bool ggml_cuda_mmb_blk16() { return false; }
+bool ggml_cuda_hc_gate_mix(ggml_backend_cuda_context &, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, ggml_tensor *, int, float, float) { return false; }
+bool ggml_cuda_mmb_supported_glu(const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *) { return false; }
+void ggml_cuda_mul_mat_id_mmb_glu(ggml_backend_cuda_context &, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, const ggml_tensor *, ggml_tensor *) { GGML_ABORT("MMB is an AMD path"); }
+void ggml_cuda_mmb_shadow_prepare(ggml_backend_cuda_context &, const ggml_tensor *) {}
+void ggml_cuda_mmb_release_all() {}
+
+#endif // GGML_USE_HIP
