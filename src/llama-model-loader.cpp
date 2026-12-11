@@ -2121,7 +2121,6 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
     if (n_created > n_model_tensors) {
         throw std::runtime_error(format("%s: too many tensors created; expected %d, got %d", __func__, n_model_tensors, n_created));
     }
-    }
     if (n_created < n_model_tensors) {
         if (!partial) {
             throw std::runtime_error(format("%s: wrong number of tensors; expected %d, got %d", __func__, n_model_tensors, n_created));
