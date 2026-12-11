@@ -671,6 +671,27 @@ static size_t ggml_cuda_slab_min_arena_bytes() {
     return mib * 1024 * 1024;
 }
 
+// An explicit MOE_EXPERT_CACHE_MIB is the operator's per-device expert-cache budget.  The slab otherwise
+// maps every free byte of VRAM for the arena, which is right for AUTO sizing but wrong for a small-footprint
+// run: the unused arena still occupies the card.  Cap the mapped arena at the requested budget (plus the
+// work/stage regions), so `MOE_EXPERT_CACHE_MIB=2048` on a 20 GiB card does not map the other 12 GiB.
+// SIZE_MAX = no cap (AUTO).
+static size_t ggml_cuda_slab_cache_cap_bytes() {
+    static size_t cap  = SIZE_MAX;
+    static bool   init = false;
+    if (!init) {
+        init = true;
+        const char * env = getenv("MOE_EXPERT_CACHE_MIB");
+        if (env != nullptr && env[0] != '\0') {
+            const long long mib = atoll(env);
+            if (mib > 0) {
+                cap = (size_t) mib * 1024 * 1024;
+            }
+        }
+    }
+    return cap;
+}
+
 // How much VRAM to leave OUTSIDE the slab once the model's own buffers are resident, when the slab GROWS
 // into the reserve the fitting probe made it hold back (`ggml_cuda_slab_extend`).  The slab is created
 // before the weights exist, so `GGML_CUDA_SLAB_RESERVE_MIB` has to be a guess; this is the measured
@@ -1022,7 +1043,16 @@ bool ggml_cuda_slab_extend(int device) {
     // free VRAM against a 20+ GiB `mapped` and never fire.)
     size_t add = (free_b - headroom) / s.chunk * s.chunk;
     // wip/moe-verify-fusions: never map into a pinned narrow-2 region -- the VA left for the arena.
-    const size_t lim = ggml_cuda_slab_arena_limit(s);
+    size_t lim = ggml_cuda_slab_arena_limit(s);
+    // An explicit MOE_EXPERT_CACHE_MIB also caps the mapped arena here: without this, the extension
+    // re-maps every byte the model did not need, so a 2 GiB cache still ends up holding 14 GiB of arena.
+    const size_t cache_cap = ggml_cuda_slab_cache_cap_bytes();
+    if (cache_cap != SIZE_MAX) {
+        const size_t cap_top = s.boundary + std::max(cache_cap, ggml_cuda_slab_min_arena_bytes());
+        if (lim > cap_top) {
+            lim = cap_top;
+        }
+    }
     if (s.mapped >= lim) {
         return false;                                    // no VA left below narrow-2 (or the full reserved VA)
     }
@@ -1196,8 +1226,8 @@ static bool ggml_cuda_slab_init_locked(int device, ggml_cuda_slab & s, size_t wo
         s.decline_reason = "there is not enough free VRAM for the slab reserve plus two chunks";
         return false;
     }
-    const size_t want = (free_b - reserve) / s.chunk * s.chunk;   // (W + A), chunk-aligned
-    const size_t w    = ggml_cuda_slab_up(work_min, s.chunk);
+    size_t want = (free_b - reserve) / s.chunk * s.chunk;   // (W + A), chunk-aligned
+    const size_t w = ggml_cuda_slab_up(work_min, s.chunk);
     if (w == 0 || w + s.chunk > want) {
         ggml_cuda_slab_report_fit(device, free_b, total_b, want, w, /*min_arena*/ 0, /*stage*/ 0);
         s.declined       = true;
@@ -1239,6 +1269,22 @@ static bool ggml_cuda_slab_init_locked(int device, ggml_cuda_slab & s, size_t wo
         s.declined       = true;
         s.decline_reason = "there is not enough room for the work region plus the minimum expert-cache arena";
         return false;
+    }
+    // An explicit cache budget is also the slab's mapped-arena budget.  Without this the arena maps every
+    // free byte (the AUTO policy) even when the cache will only ever fill `MOE_EXPERT_CACHE_MIB`: on a
+    // 20 GiB card a 2 GiB cache mapped 14 GiB of arena and the run looked like a 20 GiB model.  Keep the
+    // work region and the stage region whole; cap only the arena.
+    const size_t cache_cap = ggml_cuda_slab_cache_cap_bytes();
+    if (cache_cap != SIZE_MAX) {
+        const size_t want_cap = ggml_cuda_slab_up(w + std::max(cache_cap, min_arena) + stage, s.chunk);
+        if (want > want_cap) {
+            GGML_LOG_INFO("%s: device %d: MOE_EXPERT_CACHE_MIB caps the mapped arena: %.2f -> %.2f GiB "
+                          "(work %.2f + arena %.2f + stage %.2f)\n",
+                          __func__, device, (double) want / (1ull << 30), (double) want_cap / (1ull << 30),
+                          (double) w / (1ull << 30), (double) std::max(cache_cap, min_arena) / (1ull << 30),
+                          (double) stage / (1ull << 30));
+            want = want_cap;
+        }
     }
     // Reserve VA for the whole slab, but only MAP `want`: the reserve has to be a guess because the
     // weights do not exist yet, so `ggml_cuda_slab_extend` later maps the part of it the model turned out

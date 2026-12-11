@@ -229,7 +229,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_IS_DEV=OFF \
             -DGGML_HIP=ON \
-            -DAMDGPU_TARGETS=gfx1100 \
+            -DAMDGPU_TARGETS="gfx1100;gfx1101;gfx1102" \
             -DGGML_HIP_NO_VMM=ON -DGGML_HIP_RCCL=OFF \
             -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF \
             -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
@@ -237,7 +237,7 @@ jobs:
         run: cmake --build build --parallel 4 --target llama-cli llama-server llama-mtmd-cli llama-perplexity
       - name: Package
         run: |
-          name="loom-llama.cpp-${{ inputs.sha }}-linux-x64-rocm-gfx1100"
+          name="loom-llama.cpp-${{ inputs.sha }}-linux-x64-rocm-rdna3"
           mkdir -p "pkg/$name/bin"
           cp build/bin/llama-cli build/bin/llama-server build/bin/llama-mtmd-cli build/bin/llama-perplexity "pkg/$name/bin/"
           cp -a build/bin/*.so* "pkg/$name/bin/" 2>/dev/null || true
@@ -251,7 +251,7 @@ jobs:
           path: pkg/*
 
   release:
-    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu]
+    needs: [windows-cpu, windows-cuda, macos-cpu, linux-cuda, linux-cpu, linux-rocm]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
