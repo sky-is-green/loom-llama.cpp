@@ -4,6 +4,19 @@
 #include <cstdlib>
 #include <cstring>
 
+#if !defined(GGML_USE_HIP)
+// qsa3 is the RDNA3/RDNA4 WMMA prefill path.  CUDA keeps the VEC QSA kernel
+// (fattn-qsa.cu); this translation unit only provides the symbols that kernel
+// references, so a CUDA build does not compile the AMD builtins or _Float16.
+bool ggml_cuda_flash_attn_qsa3_supported(int /*device*/, const ggml_tensor * /*dst*/) {
+    return false;
+}
+
+void ggml_cuda_flash_attn_qsa3(ggml_backend_cuda_context & /*ctx*/, ggml_tensor * /*dst*/) {
+    GGML_ABORT("qsa3 is an AMD/RDNA path");
+}
+#else
+
 // qsa3: packed-block WMMA prefill for the qwen4exp QSA (sparse) attention.
 //
 // The VEC kernel (fattn-qsa.cu) walks the top-k list cell by cell with v_dot2 and one query
@@ -935,3 +948,5 @@ void ggml_cuda_flash_attn_qsa3(ggml_backend_cuda_context & ctx, ggml_tensor * ds
     }
     CUDA_CHECK(cudaGetLastError());
 }
+
+#endif // GGML_USE_HIP
