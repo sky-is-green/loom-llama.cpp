@@ -237,7 +237,7 @@ jobs:
         run: cmake --build build --parallel 4 --target llama-cli llama-server llama-mtmd-cli llama-perplexity
       - name: Package
         run: |
-          name="loom-llama.cpp-${{ inputs.sha }}-linux-x64"
+          name="loom-llama.cpp-${{ inputs.sha }}-linux-x64-rocm"
           mkdir -p "pkg/$name/bin"
           cp build/bin/llama-cli build/bin/llama-server build/bin/llama-mtmd-cli build/bin/llama-perplexity "pkg/$name/bin/"
           cp -a build/bin/*.so* "pkg/$name/bin/" 2>/dev/null || true

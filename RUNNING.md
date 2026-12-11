@@ -39,9 +39,9 @@ A CUDA 12.4 runtime and a compatible NVIDIA driver are required.
   --jinja
 ```
 
-## Linux GPU (default archive)
+## Linux ROCm
 
-The default Linux GPU package includes the shared libraries in `bin/`.
+The ROCm package includes the shared libraries in `bin/`.
 
 ```bash
 export LD_LIBRARY_PATH="$PWD/bin:/opt/rocm/lib:$LD_LIBRARY_PATH"
@@ -55,9 +55,9 @@ export LD_LIBRARY_PATH="$PWD/bin:/opt/rocm/lib:$LD_LIBRARY_PATH"
   --jinja
 ```
 
-The default Linux GPU archive is built for the RDNA3 family (`gfx1100`,
-`gfx1101`, `gfx1102`), not one card. The verified target is the RX 7900 XT
-(gfx1100). NVIDIA users should use the `linux-x64-cuda12.4` archive.
+The ROCm archive is built for the RDNA3 family (`gfx1100`, `gfx1101`,
+`gfx1102`), not one card. The verified target is the RX 7900 XT (gfx1100).
+The NVIDIA build is a separate `linux-x64-cuda12.4` archive.
 
 ## 6 GB-class streaming
 
@@ -132,9 +132,8 @@ bin\llama-server.exe ^
 - The packages have no embedded web UI. The OpenAI-compatible API works.
 - CUDA packages are compile-checked in CI; the runtime path was validated on an
   RTX 4090 (16k text + MTP).
-- The default Linux GPU archive is hardware-verified on the RX 7900 XT; it
-  also contains code objects for the other RDNA3 parts. NVIDIA users should
-  use the CUDA archive.
+- The ROCm archive is hardware-verified on the RX 7900 XT; it also contains
+  code objects for the other RDNA3 parts. The CUDA archive is separate.
 - The PLE table is read from its GGUF mapping on demand. It must be present;
   it is not copied into VRAM and it is not compressed into the body.
 - macOS is CPU-only.
