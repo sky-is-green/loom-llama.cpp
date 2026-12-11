@@ -5,6 +5,12 @@
 #include "rope.cuh"
 #include "set-rows.cuh"
 
+#if defined(GGML_USE_HIP)
+#define GGML_CUDA_OPAQUE_F32(x) asm volatile("" : "+v"(x))
+#else
+#define GGML_CUDA_OPAQUE_F32(x) asm volatile("" : "+f"(x))
+#endif
+
 // The ROPE -> VIEW -> SET_ROWS fusion (ggml_cuda_should_fuse_rope_set_rows, upstream #16884) is
 // selected by ggml_cuda_check_fusion_memory_ranges(), i.e. by buffer addresses, so its fused
 // (D=half/bf16) kernel must round identically to the unfused chain (D=float/float + k_set_rows).
@@ -976,7 +982,7 @@ static __device__ __forceinline__ void rms_norm_mul_rope_f32_dev(
                             // the empty asm keeps v an F32 value: without it the compiler folds the product into the
                             // F16 conversion (one rounding instead of the standalone path's two) and the cache row moves
                             float v = vscale * vx[c];
-                            asm volatile("" : "+v"(v));
+                            GGML_CUDA_OPAQUE_F32(v);
                             vn[c] = v;
                             vrow[row*ncols + c] = ggml_cuda_cast<D>(v);
                         }

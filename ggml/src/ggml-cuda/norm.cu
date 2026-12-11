@@ -6,6 +6,12 @@
 #include <set>
 #include <string>
 
+#if defined(GGML_USE_HIP)
+#define GGML_CUDA_OPAQUE_F32(x) asm volatile("" : "+v"(x))
+#else
+#define GGML_CUDA_OPAQUE_F32(x) asm volatile("" : "+f"(x))
+#endif
+
 // RNE f32 -> bf16, bit-identical to mmb.cu's mmb_f2bf (used to emit the HC normalized stream's
 // BF16 copy from the producer so the following MMB GEMM can skip its own conversion pass).
 static __device__ __forceinline__ uint16_t norm_f2bf(float f) {
@@ -1943,10 +1949,10 @@ static __global__ void rms_norm3_f32(const float * a, const float * b, const flo
         if (col < ncols) {
             const float xa = a[col];
             float y1 = scale1 * xa * m1[col];
-            asm volatile("" : "+v"(y1));
+            GGML_CUDA_OPAQUE_F32(y1);
             const float xb = b[col];
             float y2 = scale2 * xb * m2[col] + y1;
-            asm volatile("" : "+v"(y2));
+            GGML_CUDA_OPAQUE_F32(y2);
             y[k] = y2;
             t3 += y2 * y2;
         }
@@ -1961,10 +1967,10 @@ static __global__ void rms_norm3_f32(const float * a, const float * b, const flo
         if (col < ncols) {
             float v = scale3 * y[k] * m3[col] + r[col];
             if (s != nullptr) {
-                asm volatile("" : "+v"(v));
+                GGML_CUDA_OPAQUE_F32(v);
                 v = v * s[0];
             }
-            asm volatile("" : "+v"(v));
+            GGML_CUDA_OPAQUE_F32(v);
             dst[col] = v;
             y[k] = v;
         }
@@ -2234,7 +2240,7 @@ static __global__ void rms_norm_hub_f32(const float * a, const float * r, const 
         const int col = tid + k*block_size;
         if (col < ncols) {
             float v = scale0 * a[col] * w0[col] + r[col];
-            asm volatile("" : "+v"(v));
+            GGML_CUDA_OPAQUE_F32(v);
             h[col] = v;
             y[k]   = v;
             t1 += v * v;
@@ -2252,7 +2258,7 @@ static __global__ void rms_norm_hub_f32(const float * a, const float * r, const 
         const int col = tid + k*block_size;
         if (col < ncols) {
             float v = scale_r * (sr * y[k]);
-            asm volatile("" : "+v"(v));
+            GGML_CUDA_OPAQUE_F32(v);
             d0[col] = v * s[col];
         }
     }
