@@ -38,6 +38,48 @@
 #include "vendors/cuda.h"
 #endif // defined(GGML_USE_HIP)
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// The RDNA port added shared code spelled against the HIP runtime.  CUDA keeps the same
+// semantics through these aliases; HIP-only blocks remain behind GGML_USE_HIP.
+#define hipSuccess                  cudaSuccess
+#define hipError_t                  cudaError_t
+#define hipGetLastError             cudaGetLastError
+#define hipGetErrorString           cudaGetErrorString
+#define hipErrorIllegalState        cudaErrorIllegalState
+#define hipErrorNotSupported        cudaErrorNotSupported
+#define hipErrorInvalidValue        cudaErrorInvalidValue
+#define hipErrorUnknown             cudaErrorUnknown
+#define hipHostFree                 cudaFreeHost
+#define hipHostMalloc               cudaHostAlloc
+#define hipHostMallocDefault        cudaHostAllocDefault
+#define hipHostRegister             cudaHostRegister
+#define hipMalloc                   cudaMalloc
+#define hipMallocManaged            cudaMallocManaged
+#define hipMemAdviseSetCoarseGrain  cudaMemAdviseSetCoarseGrain
+#define hipMemcpy2D                 cudaMemcpy2D
+#define hipMemcpy2DAsync            cudaMemcpy2DAsync
+#define hipMemcpyPeerAsync          cudaMemcpyPeerAsync
+#define hipMemSetAccess             cuMemSetAccess
+#define hipEvent_t                  cudaEvent_t
+#define hipEventDefault             cudaEventDefault
+#define hipEventDisableTiming       cudaEventDisableTiming
+#define hipEventCreate              cudaEventCreate
+#define hipEventCreateWithFlags     cudaEventCreateWithFlags
+#define hipEventDestroy             cudaEventDestroy
+#define hipEventRecord              cudaEventRecord
+#define hipEventSynchronize         cudaEventSynchronize
+#define hipEventElapsedTime         cudaEventElapsedTime
+#define hipStream_t                 cudaStream_t
+#define hipStreamWaitEvent          cudaStreamWaitEvent
+#define hipStreamPerThread          cudaStreamPerThread
+#define hipStreamIsCapturing        cudaStreamIsCapturing
+#define hipStreamCaptureStatus      cudaStreamCaptureStatus
+#define hipStreamCaptureStatusNone  cudaStreamCaptureStatusNone
+#define __shfl_down(...)            __shfl_down_sync(0xffffffffu, __VA_ARGS__)
+#define __shfl_up(...)              __shfl_up_sync(0xffffffffu, __VA_ARGS__)
+#define __shfl_xor(...)             __shfl_xor_sync(0xffffffffu, __VA_ARGS__)
+#endif // !GGML_USE_HIP && !GGML_USE_MUSA
+
 #include "ggml-common.h"
 
 // Read-once diagnostic flags.  These are queried on per-allocation / per-table paths and getenv() is

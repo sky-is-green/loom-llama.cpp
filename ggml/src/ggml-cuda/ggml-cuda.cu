@@ -8850,7 +8850,9 @@ static void * ggml_backend_cuda_comm_init(ggml_backend_t * backends, size_t n_ba
         const bool have_module = false;
 #endif
         if (have_module) {
+#if defined(GGML_CUDA_MULTI_AR)
             ret->try_allreduce = ggml_backend_cuda_comm_allreduce_multi_ar;
+#endif
             GGML_LOG_INFO("%s: mixed-architecture comm domain: %zu rank(s), %zu of them owned by another backend"
                           " library, transport=multi-ar (%s, ABI %u): one launch per rank from a module that"
                           " carries the collective's kernels for every architecture (issue #453)\n", __func__,

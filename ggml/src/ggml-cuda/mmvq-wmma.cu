@@ -47,6 +47,8 @@
 #include "mmvq-wmma.cuh"
 #include <cstdlib>
 
+#if defined(GGML_USE_HIP)
+
 #if defined(GGML_USE_HIP) && (defined(__gfx1200__) || defined(__gfx1201__))
 #define WMMV_DEVICE 1
 #endif
@@ -431,3 +433,13 @@ bool ggml_cuda_mmvq_wmma(ggml_type type, const void * vx, const void * vy, float
         default: return false;
     }
 }
+
+#else // GGML_USE_HIP
+
+// The WMMA verify family is RDNA4-only; CUDA keeps the ordinary MMVQ path.
+bool ggml_cuda_mmvq_wmma(ggml_type, const void *, const void *, float *, int64_t, int64_t, int64_t, int, int64_t, int64_t, cudaStream_t) {
+    return false;
+}
+void ggml_cuda_mmvq_wmma_set_min_cols(int) {}
+
+#endif // GGML_USE_HIP

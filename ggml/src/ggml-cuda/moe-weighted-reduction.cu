@@ -68,10 +68,10 @@ static __global__ void moe_weighted_reduction_f32_vec4(const float * __restrict_
     {
         const moe_nt_f4 e = GGML_CUDA_NT_LOAD(reinterpret_cast<const moe_nt_f4 *>(experts + first_row * n_embd + col));
         const float  w = weights[first_row];
-        sum.x = (e[0] * first_scale) * w;
-        sum.y = (e[1] * first_scale) * w;
-        sum.z = (e[2] * first_scale) * w;
-        sum.w = (e[3] * first_scale) * w;
+        sum.x = (e.x * first_scale) * w;
+        sum.y = (e.y * first_scale) * w;
+        sum.z = (e.z * first_scale) * w;
+        sum.w = (e.w * first_scale) * w;
     }
 
     for (int expert = 1; expert < n_expert_used; ++expert) {
@@ -79,10 +79,10 @@ static __global__ void moe_weighted_reduction_f32_vec4(const float * __restrict_
         const float   scale = expert_scale != nullptr ? expert_scale[row] : 1.0f;
         const moe_nt_f4 e   = GGML_CUDA_NT_LOAD(reinterpret_cast<const moe_nt_f4 *>(experts + row * n_embd + col));
         const float   w     = weights[row];
-        sum.x = mwr_acc<exact>(sum.x, e[0], scale, w);
-        sum.y = mwr_acc<exact>(sum.y, e[1], scale, w);
-        sum.z = mwr_acc<exact>(sum.z, e[2], scale, w);
-        sum.w = mwr_acc<exact>(sum.w, e[3], scale, w);
+        sum.x = mwr_acc<exact>(sum.x, e.x, scale, w);
+        sum.y = mwr_acc<exact>(sum.y, e.y, scale, w);
+        sum.z = mwr_acc<exact>(sum.z, e.z, scale, w);
+        sum.w = mwr_acc<exact>(sum.w, e.w, scale, w);
     }
     reinterpret_cast<float4 *>(dst + token * n_embd + col)[0] = sum;
 }
