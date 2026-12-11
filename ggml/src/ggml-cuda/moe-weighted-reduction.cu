@@ -359,7 +359,14 @@ bool ggml_cuda_mwr_debug() {
 // MoE weighted expert reduction (the MUL over the expert weights): returns the number of graph
 // nodes to skip when fused, 0 otherwise.  GGML_CUDA_DISABLE_MWR=1 turns it off.
 int ggml_cuda_moe_weighted_reduction_try_fuse(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgraph, int i) {
-    static const bool disable_mwr = [] { const char * e = getenv("GGML_CUDA_DISABLE_MWR"); return e != nullptr && std::atoi(e); }();
+    static const bool disable_mwr = [] {
+#if defined(GGML_USE_HIP)
+        const char * e = getenv("GGML_CUDA_DISABLE_MWR");
+        return e != nullptr && std::atoi(e);
+#else
+        return true; // CUDA: the RDNA MWR fusion NaNs; use the standard reduction
+#endif
+    }();
     if (disable_mwr || cgraph->nodes[i]->op != GGML_OP_MUL) {
         return 0;
     }
@@ -407,7 +414,14 @@ int ggml_cuda_moe_weighted_reduction_try_fuse(ggml_backend_cuda_context & ctx, c
 // reduction fusion launches nothing.  Runs for every node (it clears the arming).  GGML_CUDA_MWR_FOLD=0: off.
 void ggml_cuda_mwr_fold_mark(ggml_backend_cuda_context & ctx, const ggml_cgraph * cgraph, int i) {
     static const bool on = [] { const char * e = getenv("GGML_CUDA_MWR_FOLD"); return e == nullptr || atoi(e) != 0; }();
-    static const bool disable_mwr = [] { const char * e = getenv("GGML_CUDA_DISABLE_MWR"); return e != nullptr && std::atoi(e); }();
+    static const bool disable_mwr = [] {
+#if defined(GGML_USE_HIP)
+        const char * e = getenv("GGML_CUDA_DISABLE_MWR");
+        return e != nullptr && std::atoi(e);
+#else
+        return true; // CUDA: the RDNA MWR fusion NaNs; use the standard reduction
+#endif
+    }();
     (void) ggml_cuda_mwr_exact();   // names the arm under GGML_CUDA_MWR_DEBUG even when both paths are switched off
     ctx.mwr_fold_experts = nullptr;
     const ggml_tensor * node = cgraph->nodes[i];
