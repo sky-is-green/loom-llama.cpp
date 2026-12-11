@@ -824,7 +824,7 @@ static __global__ void hc_mix_up_silu_dot_band(
         // starts at +0.0f), which is what the pre-zeroed partial already holds, so only the warp's own rows
         // (warp-uniform mask) are visited
         for (uint32_t m = warp_rows; m != 0; m &= m - 1) {
-            const int i = __builtin_ctz(m);
+            const int i = __ffs(m) - 1;
             // tmp[i] of the reference: this thread's items of row i, ascending, from 0.0f
             float tmp = 0.0f;
 #pragma unroll
@@ -1072,7 +1072,7 @@ static __global__ void __launch_bounds__(S*256, 1) hc_mix_up_collapse_q8(
 #pragma unroll
         for (int t = 0; t < NT; ++t) {
             for (uint32_t mk = warp_rows; mk != 0; mk &= mk - 1) {
-                const int i = __builtin_ctz(mk);
+                const int i = __ffs(mk) - 1;
                 float acc = 0.0f;
 #pragma unroll
                 for (int m = 0; m < MAXI; ++m) {
