@@ -132,8 +132,9 @@ bin\llama-server.exe ^
 - The packages have no embedded web UI. The OpenAI-compatible API works.
 - CUDA packages are compile-checked in CI; the runtime path was validated on an
   RTX 4090 (16k text + MTP).
-- Linux ROCm is the hardware-verified path on RX 7900 XT (gfx1100); the
-  archive also contains code objects for gfx1101 and gfx1102.
+- The default Linux GPU archive is hardware-verified on the RX 7900 XT; it
+  also contains code objects for the other RDNA3 parts. NVIDIA users should
+  use the CUDA archive.
 - The PLE table is read from its GGUF mapping on demand. It must be present;
   it is not copied into VRAM and it is not compressed into the body.
 - macOS is CPU-only.
