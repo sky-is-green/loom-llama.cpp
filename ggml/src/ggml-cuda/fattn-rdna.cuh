@@ -265,7 +265,7 @@ static inline int ggml_cuda_fattn_tile_kv_native_type(const ggml_tensor * K, con
 // (constexpr, because the tile and vec kernels fix their K/V type at compile time).  BF16 and F16 are
 // read through the kernel's own T_KV, so they map to NONE here.
 template <ggml_type type_KV>
-constexpr int ggml_cuda_fattn_native_type_from_kernel() {
+__host__ __device__ constexpr int ggml_cuda_fattn_native_type_from_kernel() {
     if constexpr (type_KV == GGML_TYPE_Q8_0)   { return FATTN_KV_NATIVE_Q8_0; }
     if constexpr (type_KV == GGML_TYPE_Q4_0)   { return FATTN_KV_NATIVE_Q4_0; }
     if constexpr (type_KV == GGML_TYPE_Q5_1)   { return FATTN_KV_NATIVE_Q5_1; }
