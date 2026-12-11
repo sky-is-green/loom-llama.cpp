@@ -1,10 +1,15 @@
-# Loom llama.cpp v1.0.1
+# Loom llama.cpp v1.1.1
 
-Prebuilt Facet Qwen4 engine with the RDNA3 inference path.
+Unified Facet/Scion engine with the RDNA3 inference path.
 
 - Facet: non-ternary IQ quantization for Qwen4 MoE, the `Q4_0_G128` PLE table,
   in-file MTP, and the F16 vision projector.
-- Scion container types are not part of v1.0.1; use `loom-v1.0.0` for Scion.
+- Scion: `Q2_0_G128` / `TQ1_0_G128` / `Q4X160` containers, embedded adapters,
+  and the MoE correction hook.
+- PLE-on-SSD: `per_layer_token_embd.weight` is read on demand from the GGUF
+  mapping (`--lazy-mode auto`). The 10.56 GB table is not admitted to VRAM.
+- Expert streaming: `-cmoe` keeps the 9.2 GiB expert set in host RAM; an
+  explicit `MOE_EXPERT_CACHE_MIB` caps the device expert-cache arena.
 
 No model weights are included in this archive.
 
@@ -46,6 +51,37 @@ export LD_LIBRARY_PATH="$PWD/bin:/opt/rocm/lib:$LD_LIBRARY_PATH"
   --ple Facet-Qwen4-35B-A4B-table-PLE.gguf \
   --mmproj Facet-Qwen4-35B-A4B-mmproj-F16.gguf \
   -c 16384 -np 1 -ngl 99 -fa on -t 8 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --jinja
+```
+
+The ROCm archive is built for the RDNA3 family (`gfx1100`, `gfx1101`,
+`gfx1102`), not one card. The verified target is the RX 7900 XT (gfx1100).
+
+## 6 GB-class streaming
+
+The PLE table stays on host/SSD and the expert weights stream from host RAM.
+`MOE_EXPERT_CACHE_MIB` is the per-device expert-cache budget; it also caps the
+device arena, so a small value keeps the whole run small.
+
+Pure streaming, ~4.1 GB device memory:
+
+```bash
+MOE_EXPERT_CACHE_MIB=0 ./bin/llama-server \
+  -m Facet-Qwen4-35B-A4B-small-IQ2_XS-IQ2_S.gguf \
+  --ple Facet-Qwen4-35B-A4B-table-PLE.gguf \
+  -c 2048 -np 1 -ngl 99 -cmoe -fa on -t 8 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  --jinja
+```
+
+2 GiB expert cache, ~8.7 GB device memory and faster decode:
+
+```bash
+MOE_EXPERT_CACHE_MIB=2048 ./bin/llama-server \
+  -m Facet-Qwen4-35B-A4B-small-IQ2_XS-IQ2_S.gguf \
+  --ple Facet-Qwen4-35B-A4B-table-PLE.gguf \
+  -c 2048 -np 1 -ngl 99 -cmoe --moe-cache-mib 2048 -fa on -t 8 \
   --spec-type draft-mtp --spec-draft-n-max 2 \
   --jinja
 ```
@@ -95,7 +131,10 @@ bin\llama-server.exe ^
 - The packages have no embedded web UI. The OpenAI-compatible API works.
 - CUDA packages are compile-checked in CI; the runtime path was validated on an
   RTX 4090 (16k text + MTP).
-- Linux ROCm is the hardware-verified path on RX 7900 XT (gfx1100).
+- Linux ROCm is the hardware-verified path on RX 7900 XT (gfx1100); the
+  archive also contains code objects for gfx1101 and gfx1102.
+- The PLE table is read from its GGUF mapping on demand. It must be present;
+  it is not copied into VRAM and it is not compressed into the body.
 - macOS is CPU-only.
 - MIT licensed, same as upstream llama.cpp. The RDNA3 kernel work is from
   `stew675/llama-cpp-rdna-boosts`, used under the same license.
