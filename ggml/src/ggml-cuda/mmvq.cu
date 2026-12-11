@@ -1091,7 +1091,7 @@ static __global__ void mul_mat_vec_q(
 // the whole warp, using the butterfly's pairing tree (offsets width/2 ... 1, own value + partner value).
 // Returns the sum held by this lane: value index lane / (width / pow2_ceil(n)); the padding values are zeros that
 // are only ever added to each other.
-static constexpr int ggml_cuda_lf_pow2_ceil(const int n) {
+static __host__ __device__ constexpr int ggml_cuda_lf_pow2_ceil(const int n) {
     int p = 1;
     while (p < n) {
         p <<= 1;
@@ -1099,7 +1099,7 @@ static constexpr int ggml_cuda_lf_pow2_ceil(const int n) {
     return p;
 }
 
-static constexpr int ggml_cuda_lf_log2(const int n) {
+static __host__ __device__ constexpr int ggml_cuda_lf_log2(const int n) {
     int l = 0;
     while ((1 << l) < n) {
         ++l;
