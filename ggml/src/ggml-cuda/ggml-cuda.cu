@@ -1612,8 +1612,17 @@ struct ggml_cuda_pool_vmm : public ggml_cuda_pool {
             // (`MANIFESTS.md`, the optional-transient rule), so the scratch is taken from the slab's wide band
             // -- the region a prefill already claims -- while that band is armed; if there is no band either,
             // abort with the sizes (the bare driver string named none of them).
+#if defined(GGML_USE_HIP)
             const hipError_t cerr = cuMemCreate(&handle, reserve_size, &prop, 0);
-            if (cerr != hipSuccess) {
+            const bool cerr_ok = cerr == hipSuccess;
+            const char * cerr_str = cerr_ok ? "" : hipGetErrorString(cerr);
+#else
+            const CUresult cerr = cuMemCreate(&handle, reserve_size, &prop, 0);
+            const bool cerr_ok = cerr == CUDA_SUCCESS;
+            const char * cerr_str = "";
+            if (!cerr_ok) { cuGetErrorString(cerr, &cerr_str); }
+#endif
+            if (!cerr_ok) {
                 (void) cudaGetLastError();
                 void * band = wide_try_alloc(size, actual_size, /*force=*/true);
                 if (band != nullptr) {
@@ -1632,7 +1641,7 @@ struct ggml_cuda_pool_vmm : public ggml_cuda_pool {
                            (double) size / 1048576.0,
                            device, (double) free_b / 1048576.0, (double) total_b / 1048576.0,
                            (int) ggml_cuda_slab_wide_available(device), (int) wide_routing,
-                           hipGetErrorString(cerr));
+                           cerr_str);
             }
 
             // reserve virtual address space (if not already reserved)
