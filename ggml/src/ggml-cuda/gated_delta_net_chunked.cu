@@ -2,6 +2,12 @@
 #include "gated_delta_net.cuh"
 #include "ggml-cuda/common.cuh"
 
+// HIP's float4 supports operator[], nvcc's does not.  One accessor keeps the chunked
+// kernels portable without changing the component order.
+static __device__ __forceinline__ float gdn_f4(const float4 v, const int i) {
+    return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Fused chunked GGML_OP_GATED_DELTA_NET for prefill (n_tokens > 1, K == 1, non-KDA).
 //
@@ -425,8 +431,8 @@ gdn_chunked_scan_cuda(
                 const float4 kk = *(const float4 *) (kbase + k0 + (int64_t) TK(j) * sq2);
 #pragma unroll
                 for (int f = 0; f < 4; ++f) {
-                    const float kb = kk[f] * bj;
-                    const float qs = qq[f] * scale;
+                    const float kb = gdn_f4(kk, f) * bj;
+                    const float qs = gdn_f4(qq, f) * scale;
                     const float s0 = s.S[k0 + f][v0];
                     const float s1 = s.S[k0 + f][v0 + 4];
                     const float s2 = s.S[k0 + f][v0 + 8];
@@ -512,7 +518,7 @@ gdn_chunked_scan_cuda(
             const float egt = s.eg[t];
             float acc[4];
 #pragma unroll
-            for (int e = 0; e < 4; ++e) acc[e] = egt * qs[e];
+            for (int e = 0; e < 4; ++e) acc[e] = egt * gdn_f4(qs, e);
             const int pbase = t * (t + 1) / 2;   // packed-upper base: column t is contiguous
             for (int j = 0; j <= t; ++j) {
                 const float kq = s.AK[pbase + j];
@@ -557,7 +563,7 @@ gdn_chunked_scan_cuda(
                         const float elt = s.el[t + u];
 #pragma unroll
                         for (int e = 0; e < 4; ++e) {
-                            const float kke = kk[u][e] * elt;
+                            const float kke = gdn_f4(kk[u], e) * elt;
                             acc[e][0] += kke * vn.x;
                             acc[e][1] += kke * vn.y;
                             acc[e][2] += kke * vn.z;

@@ -1095,7 +1095,12 @@ static __device__ __forceinline__ void flash_attn_ext_f16_band_stage(
             ggml_cuda_fattn_q8_0_chunk_raw raw = batch.raw[j];
             uint16_t d_bits;
             memcpy(&d_bits, &raw.d, sizeof(d_bits));
+#if defined(_WIN32)
+            // nvcc's Windows front end rejects the "v" constraint; these are 32-bit words.
+            asm volatile("" : "+r"(raw.q[0]), "+r"(raw.q[1]), "+r"(d_bits));
+#else
             asm volatile("" : "+v"(raw.q[0]), "+v"(raw.q[1]), "+v"(d_bits));
+#endif
             memcpy(&raw.d, &d_bits, sizeof(d_bits));
             ggml_cuda_fattn_convert_q8_0_chunk(raw, tmp);
         } else {
