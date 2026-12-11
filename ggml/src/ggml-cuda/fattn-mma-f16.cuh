@@ -1096,8 +1096,11 @@ static __device__ __forceinline__ void flash_attn_ext_f16_band_stage(
             uint16_t d_bits;
             memcpy(&d_bits, &raw.d, sizeof(d_bits));
 #if defined(_WIN32)
-            // nvcc's Windows front end rejects the "v" constraint; these are 32-bit words.
-            asm volatile("" : "+r"(raw.q[0]), "+r"(raw.q[1]), "+r"(d_bits));
+            // nvcc's Windows front end rejects the "v" constraint; use a 32-bit register for the
+            // 16-bit scale word.
+            uint32_t d_bits32 = d_bits;
+            asm volatile("" : "+r"(raw.q[0]), "+r"(raw.q[1]), "+r"(d_bits32));
+            d_bits = (uint16_t) d_bits32;
 #else
             asm volatile("" : "+v"(raw.q[0]), "+v"(raw.q[1]), "+v"(d_bits));
 #endif
