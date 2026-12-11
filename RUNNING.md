@@ -39,9 +39,9 @@ A CUDA 12.4 runtime and a compatible NVIDIA driver are required.
   --jinja
 ```
 
-## Linux ROCm
+## Linux GPU (default archive)
 
-The ROCm package includes the shared libraries in `bin/`.
+The default Linux GPU package includes the shared libraries in `bin/`.
 
 ```bash
 export LD_LIBRARY_PATH="$PWD/bin:/opt/rocm/lib:$LD_LIBRARY_PATH"
@@ -55,8 +55,9 @@ export LD_LIBRARY_PATH="$PWD/bin:/opt/rocm/lib:$LD_LIBRARY_PATH"
   --jinja
 ```
 
-The ROCm archive is built for the RDNA3 family (`gfx1100`, `gfx1101`,
-`gfx1102`), not one card. The verified target is the RX 7900 XT (gfx1100).
+The default Linux GPU archive is built for the RDNA3 family (`gfx1100`,
+`gfx1101`, `gfx1102`), not one card. The verified target is the RX 7900 XT
+(gfx1100). NVIDIA users should use the `linux-x64-cuda12.4` archive.
 
 ## 6 GB-class streaming
 
