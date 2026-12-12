@@ -39,7 +39,6 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
-#include <emmintrin.h>
 
 void llama_context::sched_alt_select(bool alt) {
     // Bind the Meta view slot BEFORE the "already in this state" early return.  The slot is `thread_local`, and a
