@@ -34,7 +34,6 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
-#include <emmintrin.h>
 
 uint8_t * llama_context::state_stage(size_t size) {
     if (buf_state_stage == nullptr || ggml_backend_buffer_get_size(buf_state_stage.get()) < size) {
