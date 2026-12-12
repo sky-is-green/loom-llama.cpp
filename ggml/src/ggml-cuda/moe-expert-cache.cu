@@ -32,6 +32,7 @@
 #endif
 #include <windows.h>   // the pool's disk tier: CreateFileA/ReadFile(OVERLAPPED)/FILE_FLAG_NO_BUFFERING
 #include <malloc.h>    // _aligned_malloc/_aligned_free (the aligned bounce the unbuffered reads need)
+#include <intrin.h>    // _InterlockedCompareExchange (the MSVC atomic load)
 #endif
 #include <set>
 #include <condition_variable>
@@ -13121,6 +13122,14 @@ static bool devremap_ok_locked(const table_t & t, int64_t n_used, int64_t n_tok,
            (t.dr_device < 0 || (t.dr_device == device && t.dr_cap == t.remap_cap));
 }
 
+static inline int32_t ggml_cuda_atomic_load_acquire(const int32_t * p) {
+#if defined(_MSC_VER)
+    return (int32_t) _InterlockedCompareExchange((volatile long *) p, 0, 0);
+#else
+    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#endif
+}
+
 // The one-call-late policy and the map upload for one table.  False: decline (the eager path serves the input).
 static bool devremap_prep_locked(table_t & t, void * stream) {
     if (t.dr_device < 0 && !devremap_alloc_locked(t)) {
@@ -13129,7 +13138,7 @@ static bool devremap_prep_locked(table_t & t, void * stream) {
     const cudaStream_t s = (cudaStream_t) stream;
     // 1. The residency policy on the previous call's routing (never block: not back yet = skip this call's policy).
     if (t.dr_lag_n > 0) {
-        const bool lag_ready = t.dr_lag_flag ? __atomic_load_n(&t.dr_lag_host[t.dr_cap], __ATOMIC_ACQUIRE) == t.dr_lag_seq
+        const bool lag_ready = t.dr_lag_flag ? ggml_cuda_atomic_load_acquire(&t.dr_lag_host[t.dr_cap]) == t.dr_lag_seq
                                              : cudaEventQuery(t.dr_lag_ev) == cudaSuccess;
         if (!lag_ready) {
             (void) cudaGetLastError();
