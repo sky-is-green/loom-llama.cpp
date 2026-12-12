@@ -1257,10 +1257,11 @@ int ggml_cuda_scale_unary_try_fuse(ggml_backend_cuda_context & ctx, const ggml_c
         return 0;
     }
     const ggml_tensor * next = cgraph->nodes[i + 1];
+    const enum ggml_op fuse_ops[] = { GGML_OP_SCALE, GGML_OP_UNARY };
     if (next->op == GGML_OP_UNARY && next->type == GGML_TYPE_F32 && next->src[0] == node &&
             node->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(node->src[0]) &&
             (ggml_get_unary_op(next) == GGML_UNARY_OP_SILU || ggml_get_unary_op(next) == GGML_UNARY_OP_SIGMOID) &&
-            ggml_can_fuse(cgraph, i, (const enum ggml_op[]) { GGML_OP_SCALE, GGML_OP_UNARY }, 2)) {
+            ggml_can_fuse(cgraph, i, fuse_ops, 2)) {
         // No ggml_cuda_check_fusion_memory_ranges gate here: the fused kernel is PURELY ELEMENTWISE
         // (dst[i] = op(scale*x[i] + bias)), so even when the unary dst aliases the scale's src
         // (in-place scale) the kernel is in-place-safe - each thread reads only its own index.
