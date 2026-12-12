@@ -1392,12 +1392,6 @@ static void mmvq_rdna3_weight_rpb_trace(ggml_type type, int64_t nrows, int ncols
     }
 }
 
-template <ggml_type type, int ncols_dst>
-static constexpr bool mmvq_gb10_promoted() {
-    return calc_nwarps(type, ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
-           calc_nwarps(type, ncols_dst, MMVQ_PARAMETERS_GB10, false, false);
-}
-
 template <ggml_type type>
 static void mul_mat_vec_q_switch_ncols_dst(
         const void * vx, const void * vy, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, float * dst,
@@ -1511,17 +1505,13 @@ static void mul_mat_vec_q_switch_ncols_dst(
         case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8:
         case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: {
             // dispatch per ncols with a compile-time tag
-            const auto dispatch = [&](auto type_tag, auto ncols_tag) {
+            const auto dispatch = [&](auto ncols_tag) {
                 constexpr int c_ncols_dst = decltype(ncols_tag)::value;
 
                 // Tag types keep the flags compile-time, so __launch_bounds__ matches what is launched.
                 const auto launch = [&](auto small_k_tag, auto halve_iters_tag, auto rpb_tag) {
                     constexpr bool c_small_k = decltype(small_k_tag)::value;
-                    // Types the table does not promote would compile a second, identical kernel.
-                    constexpr bool c_promoted =
-                        mmvq_gb10_promoted<decltype(type_tag)::value, decltype(ncols_tag)::value>();
-
-                    constexpr bool c_halve_iters = decltype(halve_iters_tag)::value && c_promoted;
+                    constexpr bool c_halve_iters = decltype(halve_iters_tag)::value;
                     constexpr int  c_rpb         = decltype(rpb_tag)::value;
 
                     // rows_per_block > 0 (the short-K RDNA override) computes the grid
@@ -1759,7 +1749,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
                             break;
                         }
                     }
-                    dispatch(std::integral_constant<ggml_type, type>{}, std::integral_constant<int, 1>{});
+                    dispatch(std::integral_constant<int, 1>{});
                 } break;
         case 2: {
             // multi-token decode (ncols_dst = 2): MTP/NextN verify batches and
