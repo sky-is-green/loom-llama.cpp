@@ -1,0 +1,147 @@
+name: Loom Windows packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build"
+        required: true
+        default: "loom-v1.1.1"
+      sha:
+        description: "Short commit SHA for package names"
+        required: true
+        default: "0a58730fa"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-cuda:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Ninja
+        run: choco install ninja -y
+
+      - name: Install CUDA 12.4
+        uses: ./.github/actions/windows-setup-cuda
+        with:
+          cuda_version: "12.4"
+          cuda_arch: x64
+
+      - name: Configure
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_IS_DEV=OFF -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CUDA=ON -DGGML_CUDA_NCCL=OFF -DGGML_CUDA_FA=ON -DGGML_CUDA_CCCL_VERSION=v3.4.3 "-DCMAKE_CUDA_ARCHITECTURES=89-real" -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
+
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake --build build --parallel 4 --target llama-cli llama-server llama-mtmd-cli llama-perplexity
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "loom-llama.cpp-${{ inputs.sha }}-windows-x64-cuda12.4"
+          $runtime = "$name-runtime"
+          New-Item -ItemType Directory -Path "pkg/$name/bin" -Force | Out-Null
+          Copy-Item build/bin/llama-cli.exe, build/bin/llama-server.exe, build/bin/llama-mtmd-cli.exe, build/bin/llama-perplexity.exe "pkg/$name/bin/"
+          Copy-Item LICENSE, README.md, RUNNING.md "pkg/$name/"
+          Compress-Archive -Path "pkg/$name" -DestinationPath "pkg/$name.zip"
+          $h = (Get-FileHash "pkg/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  $name.zip" | Set-Content "pkg/$name.zip.sha256"
+
+          New-Item -ItemType Directory -Path "pkg/$runtime/bin" -Force | Out-Null
+          Copy-Item "$env:CUDA_PATH\bin\cudart64_12.dll" "pkg/$runtime/bin/"
+          Copy-Item "$env:CUDA_PATH\bin\cublas64_12.dll" "pkg/$runtime/bin/"
+          Copy-Item "$env:CUDA_PATH\bin\cublasLt64_12.dll" "pkg/$runtime/bin/"
+          Copy-Item LICENSE, README.md, RUNNING.md "pkg/$runtime/"
+          Compress-Archive -Path "pkg/$runtime" -DestinationPath "pkg/$runtime.zip"
+          $h = (Get-FileHash "pkg/$runtime.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  $runtime.zip" | Set-Content "pkg/$runtime.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-cuda
+          path: pkg/*
+
+  windows-rocm:
+    runs-on: windows-2022
+    env:
+      ROCM_VERSION: "10.0.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install Ninja
+        run: choco install ninja -y
+
+      - name: Setup ROCm
+        uses: ./.github/actions/windows-setup-rocm
+        with:
+          version: ${{ env.ROCM_VERSION }}
+
+      - name: Setup ROCm Environment
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & C:\TheRock\build\.venv\Scripts\Activate.ps1
+          rocm-sdk init
+          if ($LASTEXITCODE -ne 0) { throw "rocm-sdk init failed" }
+          $rocmPath = (rocm-sdk path --root).Trim()
+          $cmakePath = (rocm-sdk path --cmake).Trim()
+          $binPath = (rocm-sdk path --bin).Trim()
+          "HIP_PATH=$rocmPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CMAKE_PREFIX_PATH=$cmakePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "HIP_DEVICE_LIB_PATH=$rocmPath\lib\llvm\amdgcn\bitcode" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "HIP_PLATFORM=amd" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LLVM_PATH=$rocmPath\lib\llvm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$binPath" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\TheRock\build\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -G "Unix Makefiles" -B build -S . ^
+            -DCMAKE_PREFIX_PATH="%HIP_PATH%" ^
+            -DCMAKE_C_COMPILER="%HIP_PATH%\lib\llvm\bin\clang.exe" ^
+            -DCMAKE_CXX_COMPILER="%HIP_PATH%\lib\llvm\bin\clang++.exe" ^
+            -DCMAKE_HIP_COMPILER="%HIP_PATH%\lib\llvm\bin\clang.exe" ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DLLAMA_BUILD_BORINGSSL=ON ^
+            -DLLAMA_BUILD_TESTS=OFF ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
+            -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF ^
+            -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF ^
+            -DHIP_PATH="%HIP_PATH%" ^
+            -DGGML_HIP=ON ^
+            -DGPU_TARGETS="gfx1100;gfx1101;gfx1102"
+          cmake --build build --parallel 4 --target llama-cli llama-server llama-mtmd-cli llama-perplexity
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "loom-llama.cpp-${{ inputs.sha }}-windows-x64-rocm"
+          New-Item -ItemType Directory -Path "pkg/$name/bin" -Force | Out-Null
+          Copy-Item build/bin/llama-cli.exe, build/bin/llama-server.exe, build/bin/llama-mtmd-cli.exe, build/bin/llama-perplexity.exe "pkg/$name/bin/"
+          Copy-Item LICENSE, README.md, RUNNING.md "pkg/$name/"
+          foreach ($d in @("amdhip64_7.dll", "rocm_kpack.dll", "amd_comgr.dll")) {
+            $p = Join-Path $env:HIP_PATH "bin\$d"
+            if (Test-Path $p) { Copy-Item $p "pkg/$name/bin/" }
+          }
+          Add-Content "pkg/$name/RUNNING.md" "`nThis archive requires the AMD HIP SDK 10.0 runtime for rocBLAS kernels."
+          Compress-Archive -Path "pkg/$name" -DestinationPath "pkg/$name.zip"
+          $h = (Get-FileHash "pkg/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  $name.zip" | Set-Content "pkg/$name.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-rocm
+          path: pkg/*
