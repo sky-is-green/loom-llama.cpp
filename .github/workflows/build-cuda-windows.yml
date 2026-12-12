@@ -175,11 +175,12 @@ jobs:
             -DCMAKE_HIP_COMPILER="%HIP_PATH%\lib\llvm\bin\clang.exe" ^
             -DCMAKE_BUILD_TYPE=Release ^
             -DLLAMA_BUILD_BORINGSSL=ON ^
+            -DLLAMA_BUILD_TESTS=OFF ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
             -DHIP_PATH="%HIP_PATH%" ^
             -DGGML_HIP=ON ^
-            -DGPU_TARGETS="${{ matrix.gpu_targets }}" ^
-            -DGGML_RPC=ON
-          cmake --build build -j %NUMBER_OF_PROCESSORS%
+            -DGPU_TARGETS="${{ matrix.gpu_targets }}"
+          cmake --build build --parallel %NUMBER_OF_PROCESSORS% --target llama-cli llama-server llama-mtmd-cli llama-perplexity
 
       - name: ccache-clear
         uses: ./.github/actions/ccache-clear
