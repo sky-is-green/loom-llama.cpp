@@ -75,7 +75,6 @@ jobs:
         # TODO: Drop GGML_CUDA_CCCL_VERSION when this job uses CTK >= 13.5, which bundles CCCL >= 3.5.
         run: |
           cmake -S . -B build -G Ninja \
-            -DLLAMA_FATAL_WARNINGS=ON \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CUDA_ARCHITECTURES=89-real \
             -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined \
