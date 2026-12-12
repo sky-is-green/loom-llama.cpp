@@ -1505,7 +1505,8 @@ static void mul_mat_vec_q_switch_ncols_dst(
         case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8:
         case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: {
             // dispatch per ncols with a compile-time tag
-            const auto dispatch = [&](auto ncols_tag) {
+            const auto dispatch = [&](auto type_tag, auto ncols_tag) {
+                constexpr ggml_type c_type = decltype(type_tag)::value;
                 constexpr int c_ncols_dst = decltype(ncols_tag)::value;
 
                 // Tag types keep the flags compile-time, so __launch_bounds__ matches what is launched.
@@ -1513,8 +1514,8 @@ static void mul_mat_vec_q_switch_ncols_dst(
                     constexpr bool c_small_k = decltype(small_k_tag)::value;
                     // Types the table does not promote would compile a second, identical kernel.
                     constexpr bool c_promoted =
-                        calc_nwarps(type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
-                        calc_nwarps(type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, false);
+                        calc_nwarps(c_type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
+                        calc_nwarps(c_type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, false);
 
                     constexpr bool c_halve_iters = decltype(halve_iters_tag)::value && c_promoted;
                     constexpr int  c_rpb         = decltype(rpb_tag)::value;
@@ -1754,7 +1755,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
                             break;
                         }
                     }
-                    dispatch(std::integral_constant<int, 1>{});
+                    dispatch(std::integral_constant<ggml_type, type>{}, std::integral_constant<int, 1>{});
                 } break;
         case 2: {
             // multi-token decode (ncols_dst = 2): MTP/NextN verify batches and
