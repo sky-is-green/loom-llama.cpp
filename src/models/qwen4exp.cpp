@@ -2160,8 +2160,8 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_top_k(
         static std::atomic<uint64_t> seen_cols{0};
         const uint64_t bit = uint64_t(1) << std::min<int64_t>(n_col, 63);
         if ((seen_cols.fetch_or(bit) & bit) == 0) {
-            LLAMA_LOG_INFO("%s: qsa derived visibility: columns %lld, streams %lld, tokens %d, kv %lld\n",
-                    __func__, (long long) n_col, (long long) n_stream, n_tokens, (long long) n_kv);
+            LLAMA_LOG_INFO("%s: qsa derived visibility: columns %lld, streams %lld, tokens %lld, kv %lld\n",
+                    __func__, (long long) n_col, (long long) n_stream, (long long) n_tokens, (long long) n_kv);
         }
     }
 
