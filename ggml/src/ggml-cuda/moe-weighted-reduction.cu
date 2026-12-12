@@ -10,7 +10,11 @@
 // LOAD; the small weights/expert_scale stay cached, and the dst STORE stays a normal store (a
 // non-temporal store here measured +32 ms: it evicts the output the next op wants).  Measured
 // -40 ms on this kernel at gfx1151 pp8192 (session 14).
+#if defined(GGML_USE_HIP)
 typedef float moe_nt_f4 __attribute__((ext_vector_type(4)));
+#else
+typedef float4 moe_nt_f4;
+#endif
 
 static __device__ __forceinline__ float moe_f4_get(const moe_nt_f4 & v, const int i) {
     return reinterpret_cast<const float *>(&v)[i];
