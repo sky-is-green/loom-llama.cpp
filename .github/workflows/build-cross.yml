@@ -11,10 +11,6 @@ on:
       'ggml/src/spacemit/*',
       'ggml/src/arch/loongarch/*'
     ]
-  # run once every week
-  schedule:
-    - cron: '0 0 * * 0'
-
 cache-mode: none
 permissions:
   contents: read
