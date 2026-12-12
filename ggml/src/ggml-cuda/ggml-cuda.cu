@@ -739,14 +739,14 @@ static ggml_cuda_device_info ggml_cuda_init() {
         CUDA_CHECK(cudaGetDeviceProperties(&prop, served_ids[id]));
         total_vram += prop.totalGlobalMem;
     }
-    GGML_LOG_INFO("%s: found %d " GGML_CUDA_NAME " devices (Total VRAM: %zu MiB)%s:\n",
-                  __func__, info.physical_device_count, (size_t)(total_vram / (1024 * 1024)),
+    const char * arches_suffix =
 #ifdef GGML_CUDA_DEVICE_ARCHES
-                  " -- this library serves " GGML_CUDA_DEVICE_ARCHES
+        " -- this library serves " GGML_CUDA_DEVICE_ARCHES;
 #else
-                  ""
+        "";
 #endif
-                  );
+    GGML_LOG_INFO("%s: found %d " GGML_CUDA_NAME " devices (Total VRAM: %zu MiB)%s:\n",
+                  __func__, info.physical_device_count, (size_t)(total_vram / (1024 * 1024)), arches_suffix);
     if (info.device_count != info.physical_device_count) {
         GGML_LOG_INFO("%s: emulating %d virtual device(s) on %d physical device(s) (GGML_CUDA_DEVICES)\n",
                       __func__, info.device_count, info.physical_device_count);
