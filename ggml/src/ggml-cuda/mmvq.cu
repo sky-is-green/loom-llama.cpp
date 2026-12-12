@@ -1392,6 +1392,12 @@ static void mmvq_rdna3_weight_rpb_trace(ggml_type type, int64_t nrows, int ncols
     }
 }
 
+template <ggml_type type, int ncols_dst>
+static constexpr bool mmvq_gb10_promoted() {
+    return calc_nwarps(type, ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
+           calc_nwarps(type, ncols_dst, MMVQ_PARAMETERS_GB10, false, false);
+}
+
 template <ggml_type type>
 static void mul_mat_vec_q_switch_ncols_dst(
         const void * vx, const void * vy, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, float * dst,
@@ -1506,7 +1512,6 @@ static void mul_mat_vec_q_switch_ncols_dst(
         case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: {
             // dispatch per ncols with a compile-time tag
             const auto dispatch = [&](auto type_tag, auto ncols_tag) {
-                constexpr ggml_type c_type = decltype(type_tag)::value;
                 constexpr int c_ncols_dst = decltype(ncols_tag)::value;
 
                 // Tag types keep the flags compile-time, so __launch_bounds__ matches what is launched.
@@ -1514,8 +1519,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
                     constexpr bool c_small_k = decltype(small_k_tag)::value;
                     // Types the table does not promote would compile a second, identical kernel.
                     constexpr bool c_promoted =
-                        calc_nwarps(c_type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, true) !=
-                        calc_nwarps(c_type, c_ncols_dst, MMVQ_PARAMETERS_GB10, false, false);
+                        mmvq_gb10_promoted<decltype(type_tag)::value, decltype(ncols_tag)::value>();
 
                     constexpr bool c_halve_iters = decltype(halve_iters_tag)::value && c_promoted;
                     constexpr int  c_rpb         = decltype(rpb_tag)::value;
