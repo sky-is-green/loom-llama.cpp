@@ -1749,7 +1749,12 @@ static void mul_mat_vec_q_switch_ncols_dst(
                             break;
                         }
                     }
+#if defined(_MSC_VER)
+                    // MSVC cannot instantiate the table dispatch's constexpr lambda arguments.
+                    launch_ksplit(std::integral_constant<int, 1>{});
+#else
                     dispatch(std::integral_constant<int, 1>{});
+#endif
                 } break;
         case 2: {
             // multi-token decode (ncols_dst = 2): MTP/NextN verify batches and
