@@ -6292,6 +6292,8 @@ void ggml_compute_forward_clamp(
         case GGML_TYPE_PQ2_0:
         case GGML_TYPE_PTQ1_0:
         case GGML_TYPE_Q4_0:
+        case GGML_TYPE_Q4X160:
+        case GGML_TYPE_Q4_0_G128:
         case GGML_TYPE_Q4_1:
         case GGML_TYPE_Q5_0:
         case GGML_TYPE_Q5_1:
